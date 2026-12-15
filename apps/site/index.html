@@ -42,7 +42,7 @@
           <a href="#how">How it works</a>
           <a href="#features">Features</a>
           <a href="#install">Install</a>
-          <a href="#faq">FAQ</a>
+          <a class="keep" href="erdos-588.html">Blog</a>
           <a class="keep" href="https://github.com/stepanvanzuriak/lemmata"
             >GitHub</a
           >
@@ -51,12 +51,12 @@
 
       <main>
         <div class="hero">
-          <span class="eyebrow">Open source · MIT · early release</span>
-          <h1>A research canvas where AI agents work with you</h1>
+          <span class="eyebrow">Open source · Mathematics · MIT</span>
+          <h1>Explore a proof <em>one conjecture at a time.</em></h1>
           <p class="lede">
-            Write a goal. A Prover agent splits it into hypotheses and proves or
-            refutes them, a Referee checks the proofs, and Python and Lean cards
-            run real checks. Everything lands on one canvas, on your machine.
+            Work alongside a Prover and a Referee on a local research canvas.
+            Follow each idea from a first sketch to a Python experiment, a Lean
+            check or a written proof.
           </p>
           <div class="actions">
             <a
@@ -69,11 +69,7 @@
             >
           </div>
           <p class="note">
-            Linux, macOS and Windows. Needs the free
-            <a href="https://docs.claude.com/en/docs/claude-code"
-              >Claude Code</a
-            >
-            CLI for the agents.
+            Linux, macOS and Windows · Use Claude Code or Codex for agents.
           </p>
 
           <figure class="shot">
@@ -95,6 +91,16 @@
           </figure>
         </div>
 
+        <a class="feature" href="erdos-588.html">
+          <div>
+            <span class="eyebrow">From the blog · Erdős #588</span>
+            <h2>How a fourth point leaves just 36 possible lines</h2>
+            <p>
+              Follow the two triples that helped me see the proof in Lemmata.
+            </p>
+          </div>
+          <span class="read">Read the proof →</span></a
+        >
         <section id="how">
           <h2>How it works</h2>
           <p class="sub">
@@ -176,9 +182,10 @@
               </p>
             </div>
             <div class="card">
-              <h3>Token budgets</h3>
+              <h3>Preprint export</h3>
               <p>
-                Each agent has a token cap, and a run stops when it passes it.
+                Turn linked cards into a draft paper. Download the LaTeX source
+                or a standalone HTML page.
               </p>
             </div>
           </div>
@@ -202,7 +209,7 @@
               </p>
               <p>
                 The first launch walks you through a short tour and checks that
-                Claude Code, Python and Lean are found.
+                your agent CLI, Python and Lean are available.
               </p>
             </div>
             <div>
@@ -223,15 +230,15 @@ yarn dev</code></pre>
             <summary>Does it send my work anywhere?</summary>
             <p>
               Lemmata has no server and no telemetry. Agent runs go through the
-              Claude Code CLI on your machine, so the usual Claude Code terms
+              Claude Code or Codex CLI on your machine, so the provider’s terms
               and data handling apply to what the agents read and write.
             </p>
           </details>
           <details>
             <summary>Do I need to pay for anything?</summary>
             <p>
-              Lemmata is free and MIT licensed. Agent runs use your own Claude
-              Code account, so its usage limits and costs apply.
+              Lemmata is free and MIT licensed. Agent runs use your own provider
+              account, so its usage limits and costs apply.
             </p>
           </details>
           <details>
@@ -246,8 +253,8 @@ yarn dev</code></pre>
             <summary>Is it ready for serious use?</summary>
             <p>
               It is an early release. The canvas, checks, agents and memory work
-              today; plots, animations, exports and more toolkits are still to
-              come. Expect rough edges and please report them.
+              today; review every proof and exported draft carefully. Expect
+              rough edges and please report them.
             </p>
           </details>
         </section>
