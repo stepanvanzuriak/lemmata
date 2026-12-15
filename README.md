@@ -1,37 +1,10 @@
-# Lemmata
+# ![Lemmata](docs/images/lemmata.svg)
 
 **A local research canvas for mathematics.** Work through a conjecture with AI agents, run Python experiments,
 check arguments in Lean and turn the connected cards into a draft paper.
 
 [Download the desktop app](https://github.com/stepanvanzuriak/lemmata/releases/latest) ·
 [Website](https://lemmata-app.vercel.app/) · [Quick start](#quick-start) · [Run from source](#development)
-
-![Erdős problem 588 on the canvas. Hypothesis H162 branches into a failed approach and a successful argument linked to a Lean check and Sarkar’s paper.](docs/images/erdos-588.svg)
-
-### Inside the canvas · [Erdős #588](https://www.erdosproblems.com/588)
-
-Take $n$ points in the plane with at most $k$ on any line. For fixed $k \ge 4$, must the number of lines
-containing exactly $k$ points grow more slowly than $n^2$?
-
-Lemmata helped me identify the proof in [Neel Sarkar’s paper](https://arxiv.org/abs/2612.21250).
-The key move is to choose three points on each line, then swap one for a fourth. Applying Sarkar’s theorem
-to each selection gives two distinct cubic curves. Every surviving line passes through two of their shared
-points. There are at most nine such points, so at most **36 lines** survive.
-
-The diagram condenses seven cards from my project. I kept the failed approach alongside the one that worked.
-The Lean card checks that Sarkar’s bound implies hypothesis H162, taking the bound as a premise.
-
-<details>
-<summary><strong>See the research canvas in action · Erdős problem #588</strong></summary>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/canvas-dark.png">
-  <img alt="Erdős problem 588 branches into hypotheses and unsuccessful approaches, with a progress summary and a discussion with the Prover alongside." src="docs/images/canvas-light.png">
-</picture>
-
-An earlier version of the canvas with Claude Haiku as Prover and Codex as Referee.
-
-</details>
 
 ## Quick start
 
