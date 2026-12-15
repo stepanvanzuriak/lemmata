@@ -1,0 +1,1 @@
+ALTER TABLE `project` ADD `mode` text DEFAULT 'research' NOT NULL;
