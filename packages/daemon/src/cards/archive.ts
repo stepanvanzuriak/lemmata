@@ -3,7 +3,13 @@ import type { CanvasDetail, CanvasNode } from "shared";
 import { findCard } from "./find.js";
 import { unpassedChecks } from "./gating.js";
 import { loadDetail } from "./load.js";
-import { fieldsOf, isArchived, ToolRefusal, type RunContext } from "./types.js";
+import {
+  fieldsOf,
+  isArchived,
+  isModule,
+  ToolRefusal,
+  type RunContext,
+} from "./types.js";
 
 export const MAX_ARCHIVE = 20;
 
@@ -33,8 +39,8 @@ export function keepReason(
   if (card.kind === "goal") {
     return "the goal stays";
   }
-  if (card.kind === "toolbox") {
-    return "the toolbox is shared canvas infrastructure; use delete_toolbox if it is no longer useful";
+  if (isModule(card)) {
+    return "it is a module other cards may import";
   }
   if (card.createdBy === "user") {
     return "it is the user's card";

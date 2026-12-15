@@ -24,3 +24,13 @@ it("returns matching source lines with module and line, up to the wanted count",
     more: true,
   });
 });
+
+it("refuses a pattern that runs too long instead of blocking the daemon", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "lemmata-grep-"));
+  const file = join(dir, "Slow.lean");
+  await writeFile(file, `${"a".repeat(40)}!\n`);
+
+  await expect(
+    grepSources([{ module: "Mathlib.Slow", path: file }], /^(a+)+$/, 5, 300),
+  ).rejects.toThrow(/took over/);
+});

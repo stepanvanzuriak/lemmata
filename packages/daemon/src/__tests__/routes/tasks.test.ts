@@ -357,3 +357,42 @@ it("gives a prover that changed nothing one more turn in the same session", asyn
     message: { text: "ok\n\nAdded a special case." },
   });
 });
+
+it("archives old and new modules on reset while keeping both discoverable", async () => {
+  let index = "";
+  const { chat, detail } = await setup(async (client, options) => {
+    if (options.prompt === "inspect") {
+      index = textOf(await callTool(client, "get_module_index", {}));
+    } else {
+      const reset = options.prompt.startsWith("Reset this canvas");
+      const name = reset ? "new_math" : "old_math";
+      await callTool(client, "create_cards", {
+        cards: [
+          {
+            kind: "python",
+            title: name,
+            module: name,
+            source: "def double(x): return x * 2",
+          },
+          ...(reset ? [{ kind: "statement", title: "Canvas summary" }] : []),
+        ],
+      });
+    }
+    return [{ type: "text", text: "Done." }];
+  });
+  await chat("start");
+  await chat("/reset");
+  await chat("inspect");
+  const { nodes } = await detail();
+  for (const module of ["old_math", "new_math"]) {
+    expect(nodes).toContainEqual(
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          module,
+          archived: expect.any(Object),
+        }),
+      }),
+    );
+    expect(index).toContain(module);
+  }
+});

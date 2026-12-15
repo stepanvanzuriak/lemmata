@@ -7,7 +7,8 @@ import {
   type SecurityOptions,
 } from "./security.js";
 import { projectRoutes } from "./routes/projects.js";
-import { workspaceRoutes } from "./routes/workspace.js";
+import { workspaceRoutes, type MathlibSetup } from "./routes/workspace.js";
+import { mathlibStatus, warmLean } from "./toolchain.js";
 import { serveWeb } from "./static.js";
 import { fsRoutes } from "./routes/fs.js";
 import { searchRoutes } from "./routes/search.js";
@@ -15,6 +16,7 @@ import { canvasRoutes } from "./routes/canvases.js";
 import { mcpHandler } from "./mcp/server.js";
 import { chatRoutes } from "./routes/chat.js";
 import { figureRoutes } from "./routes/figures.js";
+import { preprintRoutes } from "./routes/preprints.js";
 import { memoryRoutes } from "./routes/memory.js";
 import { settingsRoutes } from "./routes/settings.js";
 import { debugRoutes } from "./routes/debug.js";
@@ -30,6 +32,7 @@ export type AppOptions = {
   staticDir?: string;
   adapter?: () => AgentAdapter;
   arxiv?: ArxivClient;
+  mathlib?: MathlibSetup;
 };
 
 export function createApp({
@@ -40,6 +43,7 @@ export function createApp({
   staticDir,
   adapter,
   arxiv = new HttpArxivClient(),
+  mathlib = { status: mathlibStatus, install: warmLean },
   devMode = process.env.NODE_ENV === "development",
 }: AppOptions) {
   const app = new Hono()
@@ -53,6 +57,7 @@ export function createApp({
     .route("/api/search", searchRoutes(db))
     .route("/api", canvasRoutes(db, { workspaceDir, toolchain, arxiv }))
     .route("/api", figureRoutes({ db, workspaceDir }))
+    .route("/api", preprintRoutes(workspaceDir))
     .route("/api", memoryRoutes(db))
     .route(
       "/api",
@@ -72,6 +77,7 @@ export function createApp({
         dir: workspaceDir,
         address: () => `127.0.0.1:${security.port}`,
         toolchain,
+        mathlib,
       }),
     )
     .notFound((c) => c.json({ error: "not found" }, 404));

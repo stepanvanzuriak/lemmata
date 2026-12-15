@@ -3,12 +3,18 @@ export type {
   Project,
   CreateProjectInput,
   UpdateProjectInput,
+  ProjectMode,
 } from "./project.js";
 export { PROJECT_EXPORT_EXTENSION, projectExportFileName } from "./project.js";
-export type { Toolchain, WorkspaceInfo } from "./workspace.js";
+export type { MathlibStatus, Toolchain, WorkspaceInfo } from "./workspace.js";
 export type { FsEntry, FsListResponse, MkdirInput } from "./fs.js";
 export type { SearchResult } from "./search.js";
-export { LITERATURE_VERDICTS } from "./cards.js";
+export {
+  BRANCHABLE_KINDS,
+  LITERATURE_VERDICTS,
+  TASK_STATUSES,
+  TASK_TYPES,
+} from "./cards.js";
 export type {
   Archived,
   BasePayload,
@@ -21,13 +27,15 @@ export type {
   LeanDiagnostic,
   LiteraturePayload,
   PaperPayload,
-  ToolboxPayload,
   LiteratureVerdict,
   NodeKind,
   NodePayload,
   Paper,
   PlainPayload,
   ProgressItem,
+  TaskPayload,
+  TaskStatus,
+  TaskType,
   CardProgress,
   DoneStep,
   Resolved,

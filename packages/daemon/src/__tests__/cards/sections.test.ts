@@ -44,3 +44,14 @@ it("appends a missing section", () => {
   );
   expect(replaceSection("", "Progress", "first")).toBe("## Progress\n\nfirst");
 });
+
+it("ignores heading-like lines inside fenced code", () => {
+  const markdown =
+    "## Route\n\nOld.\n\n```python\n# step 2\nx = 1\n```\n\n## Notes\nkeep";
+  const out = replaceSection(markdown, "Route", "New.");
+
+  expect(out).toBe("## Route\n\nNew.\n\n## Notes\nkeep");
+  expect(
+    replaceSection("```\n## Notes\n```\n\n## Notes\nold", "Notes", "new"),
+  ).toBe("```\n## Notes\n```\n\n## Notes\n\nnew");
+});

@@ -94,7 +94,7 @@ export function chatRoutes(deps: ChatDeps) {
       if (!node) {
         return c.json({ error: "node not found" }, 404);
       }
-      return c.json(await listCardExchanges(db, node.canvasId, node.id));
+      return c.json(await listCardExchanges(db, node.id));
     })
     .get("/canvases/:id/agents", async (c) =>
       c.json(await listAgents(db, c.req.param("id"))),

@@ -251,13 +251,21 @@ export async function importProject(
       }
 
       if (name === "project.json") {
-        const row = parse(name, strFromU8(data), projectSchema);
+        // Archives from before project modes have no mode: they are research projects.
+        const row = parse(
+          name,
+          strFromU8(data),
+          projectSchema.extend({
+            mode: projectSchema.shape.mode.default("research"),
+          }),
+        );
         const [inserted] = await db
           .insert(schema.project)
           .values({
             id: fresh(row.id),
             title: row.title,
             statement: row.statement,
+            mode: row.mode,
             dir,
             createdAt: row.createdAt,
             updatedAt: isoNow(),

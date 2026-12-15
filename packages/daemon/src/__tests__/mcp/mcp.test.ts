@@ -16,6 +16,7 @@ import { feedArxiv } from "../helpers/arxiv.js";
 import { authed, HOST, testApp } from "../helpers/app.js";
 import { hasPillow, STUB_PYPLOT } from "../helpers/matplotlib.js";
 import { isCardRunning } from "../../runCard.js";
+import { TOOL_META } from "../../mcp/tools/annotations.js";
 import { callTool, connectMcp, textOf, type App } from "../helpers/mcp.js";
 
 async function setup(arxiv?: ArxivClient) {
@@ -94,13 +95,12 @@ it("lists tools for a live secret", async () => {
     "check_python",
     "connect_cards",
     "create_cards",
-    "delete_toolbox",
     "disconnect_cards",
     "edit_card",
     "get_canvas_index",
     "get_card",
-    "get_toolbox_function",
-    "get_toolbox_index",
+    "get_module_declaration",
+    "get_module_index",
     "read_canvas",
     "read_paper",
     "record_literature",
@@ -117,6 +117,37 @@ it("lists tools for a live secret", async () => {
     "update_card",
     "update_progress",
   ]);
+});
+
+it("gives every tool a title and behaviour hints", async () => {
+  const { app, secret } = await setup();
+  const client = await connect(app, {
+    cwd: "/tmp",
+    prompt: "",
+    mcpServers: mcpConfigFor(secret, 4317),
+  });
+  const { tools } = await client.listTools();
+  const preprint = Object.keys(TOOL_META).filter((t) => t.endsWith("preprint"));
+
+  // Only an export run gets the preprint tools.
+  expect(preprint).toHaveLength(4);
+  expect([...tools.map((t) => t.name), ...preprint].sort()).toEqual(
+    Object.keys(TOOL_META).sort(),
+  );
+  for (const tool of tools) {
+    const hints = tool.annotations ?? {};
+
+    expect(tool.title, tool.name).toBeTruthy();
+    expect(typeof hints.readOnlyHint, tool.name).toBe("boolean");
+    expect(typeof hints.openWorldHint, tool.name).toBe("boolean");
+    if (!hints.readOnlyHint) {
+      expect(typeof hints.destructiveHint, tool.name).toBe("boolean");
+    }
+  }
+  const byName = new Map(tools.map((t) => [t.name, t.annotations]));
+  expect(byName.get("read_canvas")?.readOnlyHint).toBe(true);
+  expect(byName.get("archive_cards")?.destructiveHint).toBe(true);
+  expect(byName.get("search_literature")?.openWorldHint).toBe(true);
 });
 
 it("search_project_cards finds cards on every canvas of the project", async () => {
@@ -229,60 +260,112 @@ it("indexes all canvas cards by type and reports LaTeX errors to agents", async 
   expect((await index()).total).toBe(56);
 });
 
-it("indexes and retrieves toolbox declarations without reading all source", async () => {
+it("indexes module cards, reads one declaration, and runs cards that import them", async () => {
   const { app, secret } = await setup();
   const client = await connect(app, {
     cwd: "/tmp",
     prompt: "",
     mcpServers: mcpConfigFor(secret, 4317),
   });
-  expect((await call(client, "get_toolbox_index", {})).isError).toBe(true);
-  await call(client, "create_cards", {
+  const json = (result: CallToolResult) => JSON.parse(textOf(result));
+
+  expect(json(await call(client, "get_module_index", {})).total).toBe(0);
+  const created = await call(client, "create_cards", {
     cards: [
       {
-        kind: "toolbox",
-        title: "Toolbox",
-        python:
-          "def double(n):\n    return 2 * n\n\ndef other():\n    return 0",
-        lean: "def double (n : Nat) := n + n",
+        kind: "python",
+        title: "Arithmetic",
+        module: "arith",
+        source:
+          "def double(n):\n    return 2 * n\n\ndef other():\n    return 0\n\nif __name__ == '__main__':\n    print('demo')",
+      },
+      {
+        kind: "lean",
+        title: "Doubling",
+        module: "Arith.Double",
+        source: "def double (n : Nat) := n + n",
+      },
+      {
+        kind: "python",
+        title: "uses arith",
+        source: "from arith import double\nprint(double(21))",
       },
     ],
   });
-  const index = JSON.parse(
-    textOf(await call(client, "get_toolbox_index", { limit: 1 })),
+  expect(created.isError).toBeFalsy();
+
+  const index = json(await call(client, "get_module_index", { limit: 1 }));
+  expect(index.modules.map((m: { module: string }) => m.module).sort()).toEqual(
+    ["Arith.Double", "arith"],
   );
   expect(index.total).toBe(3);
   expect(index.nextOffset).toBe(1);
-  expect(index.entries[0]).toMatchObject({
-    name: "double",
-    language: "python",
-  });
   expect(index.entries[0]).not.toHaveProperty("source");
-  const filtered = JSON.parse(
-    textOf(
-      await call(client, "get_toolbox_index", {
+  expect(
+    json(await call(client, "get_module_index", { offset: 1 })).modules,
+  ).toBeUndefined();
+  expect(
+    json(
+      await call(client, "get_module_index", {
         language: "lean",
         query: "double",
       }),
-    ),
-  );
-  expect(filtered.total).toBe(1);
+    ).total,
+  ).toBe(1);
+
   expect(
-    (await call(client, "get_toolbox_function", { name: "double" })).isError,
+    (await call(client, "get_module_declaration", { name: "double" })).isError,
   ).toBe(true);
-  const definition = JSON.parse(
-    textOf(
-      await call(client, "get_toolbox_function", {
-        name: "double",
-        language: "python",
-      }),
-    ),
+  const definition = json(
+    await call(client, "get_module_declaration", {
+      name: "double",
+      module: "arith",
+    }),
   );
-  expect(definition.toolboxId).toBe(index.toolboxId);
   expect(definition.source).toBe("def double(n):\n    return 2 * n");
   expect(
-    (await call(client, "get_toolbox_function", { name: "absent" })).isError,
+    (await call(client, "get_module_declaration", { name: "absent" })).isError,
   ).toBe(true);
+
+  // Running the importer runs the module, but not its __main__ block.
+  const run = textOf(await call(client, "run_card", { id: "uses arith" }));
+  expect(run).toContain("stdout:\n42");
+  expect(run).not.toContain("demo");
+
+  // A draft module replaces the saved one for a scratch check only.
+  const draft = textOf(
+    await call(client, "check_python", {
+      source: "from arith import double\nprint(double(21))",
+      modules: [{ name: "arith", source: "def double(n):\n    return 3 * n" }],
+    }),
+  );
+  expect(draft).toContain("63");
+
+  const clash = await call(client, "create_cards", {
+    cards: [{ kind: "python", title: "Again", module: "arith", source: "" }],
+  });
+  expect(clash.isError).toBe(true);
+  expect(textOf(clash)).toMatch(/already exists in this project/);
+});
+
+it("answers a repeated, unchanged get_card with a short notice", async () => {
+  const { app, secret } = await setup();
+  const client = await connect(app, {
+    cwd: "/tmp",
+    prompt: "",
+    mcpServers: mcpConfigFor(secret, 4317),
+  });
+  await call(client, "create_cards", {
+    cards: [{ kind: "hypothesis", title: "Orbits shrink", markdown: "Body" }],
+  });
+  const read = async (args: object = {}) =>
+    textOf(await call(client, "get_card", { id: "H1", ...args }));
+
+  expect(await read()).toContain("markdown: Body");
+  expect(await read()).toMatch(/H1 "Orbits shrink" is unchanged since/);
+  expect(await read({ refresh: true })).toContain("markdown: Body");
+  await call(client, "update_card", { id: "H1", markdown: "New body" });
+  expect(await read()).toContain("markdown: New body");
 });
 
 it("answers 401 without a secret or after the run ends", async () => {
@@ -400,8 +483,20 @@ it("searches cards with compact pages, content matches and archive filtering", a
     }),
   });
   expect((await search()).total).toBe(3);
-  const full = await call(client, "get_card", { id: body.cards[0].id });
-  expect(textOf(full)).toContain(`${long} HiddenLemma ${long}`);
+  const id = body.cards[0].id;
+  const full = textOf(await call(client, "get_card", { id }));
+  expect(full).toContain(`${long} HiddenLemma `);
+  expect(full).toContain(
+    `more chars; get_card ${id} with field "markdown" and offset 20000 reads on`,
+  );
+  const page = (offset: number) =>
+    call(client, "get_card", { id, field: "markdown", offset });
+  const pages = [textOf(await page(0)), textOf(await page(20_000))];
+  expect(pages[0]).toContain(`chars 0-20000 of ${long.length * 2 + 13}`);
+  expect(pages[1]).toMatch(/x{13}\n\[end\]$/);
+  expect(pages.map((p) => p.split("\n").slice(1, -1).join("\n")).join("")).toBe(
+    `${long} HiddenLemma ${long}`,
+  );
   for (const args of [{ limit: 51 }, { limit: 0 }, { offset: -1 }]) {
     expect((await call(client, "search_cards", args)).isError).toBe(true);
   }

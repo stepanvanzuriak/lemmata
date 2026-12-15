@@ -129,7 +129,7 @@ it("pairs the runs that targeted or changed a card", async () => {
   await say("assistant", "Proved H2.", "h2", ["h2"], prover.id);
   await say("user", "/literature H1", "h1");
 
-  const exchanges = await listCardExchanges(db, canvasId, "h1");
+  const exchanges = await listCardExchanges(db, "h1");
   expect(
     exchanges.map((e) => [e.request?.text ?? null, e.reply?.text ?? null]),
   ).toEqual([
@@ -137,5 +137,5 @@ it("pairs the runs that targeted or changed a card", async () => {
     ["tidy up", "Merged H1 and H2."],
     ["/literature H1", null],
   ]);
-  expect(await listCardExchanges(db, canvasId, "h3")).toEqual([]);
+  expect(await listCardExchanges(db, "h3")).toEqual([]);
 });

@@ -13,7 +13,6 @@ export const registerSearchProjectCards: RegisterTool = (
       description:
         "Search cards across every canvas of this project, including branches and the main canvas. Same matching as search_cards (case-insensitive substring over ids, labels, titles, text, markdown and code; omit query for an index), but each result carries its canvasId and canvasTitle. Results are read-only snippets; get_card only opens cards on this canvas. Archived cards are hidden by default.",
       inputSchema: searchFilters,
-      annotations: { readOnlyHint: true },
     },
     ({ query, kind, limit, offset, includeArchived }) =>
       guard(async () => {

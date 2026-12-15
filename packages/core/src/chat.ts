@@ -160,19 +160,17 @@ const runKey = (m: ChatMessage) => `${m.agentId ?? ""}|${m.target ?? ""}`;
  */
 export async function listCardExchanges(
   db: Db,
-  canvasId: string,
   cardId: string,
 ): Promise<CardExchange[]> {
+  // Not limited to one canvas: a branched card keeps the history from the
+  // canvas it came from (card ids are unique across canvases).
   const rows = (await db
     .select()
     .from(chatMessage)
     .where(
-      and(
-        eq(chatMessage.canvasId, canvasId),
-        or(
-          eq(chatMessage.target, cardId),
-          sql`exists (select 1 from json_each(${chatMessage.cards}) where value = ${cardId})`,
-        ),
+      or(
+        eq(chatMessage.target, cardId),
+        sql`exists (select 1 from json_each(${chatMessage.cards}) where value = ${cardId})`,
       ),
     )
     .orderBy(asc(chatMessage.createdAt))) as ChatMessage[];
@@ -187,7 +185,7 @@ export async function listCardExchanges(
       .from(chatMessage)
       .where(
         and(
-          eq(chatMessage.canvasId, canvasId),
+          eq(chatMessage.canvasId, reply.canvasId),
           eq(chatMessage.role, "user"),
           sameRun(reply.agentId, reply.target),
           lte(chatMessage.createdAt, reply.createdAt),

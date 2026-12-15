@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Worker } from "node:worker_threads";
 import { z } from "zod";
 import { ToolRefusal } from "../../cards/types.js";
 import { runProcess } from "../../exec.js";
@@ -83,33 +84,69 @@ async function findLeanRoots(): Promise<LeanRoot[]> {
 
 const GREP_LINE_CHARS = 240;
 
+/**
+ * Scans the files off the main thread: the pattern comes from an agent, and one
+ * that backtracks badly would otherwise block the daemon. Plain CommonJS, so it
+ * runs the same from source and from the build.
+ */
+const GREP_WORKER = `
+const { parentPort, workerData } = require("node:worker_threads");
+const { readFileSync } = require("node:fs");
+const { files, source, flags, wanted, chars } = workerData;
+const pattern = new RegExp(source, flags);
+const lines = [];
+
+for (const file of files) {
+  if (lines.length > wanted) break;
+  let text = "";
+  try { text = readFileSync(file.path, "utf8"); } catch {}
+  const all = text.split("\\n");
+  for (let at = 0; at < all.length && lines.length <= wanted; at++) {
+    pattern.lastIndex = 0;
+    if (pattern.test(all[at])) {
+      lines.push(file.module + ":" + (at + 1) + ": " + all[at].trim().slice(0, chars));
+    }
+  }
+}
+parentPort.postMessage(lines);
+`;
+
 /** Source lines matching the pattern, as `Module:line: text`, stopping once `wanted` are found. */
-export async function grepSources(
+export function grepSources(
   files: { module: string; path: string }[],
   pattern: RegExp,
   wanted: number,
+  timeoutMs = 30_000,
 ) {
-  const lines: string[] = [];
+  return new Promise<{ lines: string[]; more: boolean }>((done, fail) => {
+    const worker = new Worker(GREP_WORKER, {
+      eval: true,
+      workerData: {
+        files: files.map(({ module, path }) => ({ module, path })),
+        source: pattern.source,
+        flags: pattern.flags,
+        wanted,
+        chars: GREP_LINE_CHARS,
+      },
+    });
+    const timer = setTimeout(() => {
+      worker.terminate().catch(() => {});
+      fail(
+        new ToolRefusal(
+          `The pattern /${pattern.source}/ took over ${timeoutMs / 1000}s; use a simpler one (avoid nested repeats such as (a+)+) or narrow it with module.`,
+        ),
+      );
+    }, timeoutMs);
 
-  for (let i = 0; i < files.length && lines.length <= wanted; i += 64) {
-    const batch = await Promise.all(
-      files.slice(i, i + 64).map(async (file) => ({
-        file,
-        text: await readFile(file.path, "utf8").catch(() => ""),
-      })),
-    );
-
-    for (const { file, text } of batch) {
-      text.split("\n").forEach((line, at) => {
-        if (lines.length <= wanted && pattern.test(line)) {
-          lines.push(
-            `${file.module}:${at + 1}: ${line.trim().slice(0, GREP_LINE_CHARS)}`,
-          );
-        }
-      });
-    }
-  }
-  return { lines: lines.slice(0, wanted), more: lines.length > wanted };
+    worker.once("message", (lines: string[]) => {
+      clearTimeout(timer);
+      done({ lines: lines.slice(0, wanted), more: lines.length > wanted });
+    });
+    worker.once("error", (error) => {
+      clearTimeout(timer);
+      fail(error);
+    });
+  });
 }
 
 const describe = (e: LeanEntry) =>
@@ -197,7 +234,6 @@ export const registerSearchLibraries: RegisterTool = (
         limit: z.number().int().min(1).max(100).default(25),
         offset: z.number().int().min(0).default(0),
       },
-      annotations: { readOnlyHint: true },
     },
     ({ query, mode, kind, module, limit, offset }) =>
       guard(async () => {
@@ -365,7 +401,6 @@ export const registerSearchLibraries: RegisterTool = (
         limit: z.number().int().min(1).max(100).default(25),
         offset: z.number().int().min(0).default(0),
       },
-      annotations: { readOnlyHint: true },
     },
     ({ query, mode, libs, kind, limit, offset }) =>
       guard(async () => {

@@ -14,7 +14,12 @@ export type AddAgentRequest = {
 };
 
 export type RunRole =
-  "assistant" | "literature" | "curator" | "reset" | CanvasAgent["role"];
+  | "assistant"
+  | "literature"
+  | "curator"
+  | "reset"
+  | "export"
+  | CanvasAgent["role"];
 
 export type RunInfo = {
   runKey: string;

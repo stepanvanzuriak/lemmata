@@ -20,14 +20,14 @@ const WIDTH: Record<NodeKind, number> = {
   literature: 320,
   python: 290,
   lean: 290,
-  toolbox: 300,
   canvas: 320,
+  task: 320,
 };
 const HEIGHT: Partial<Record<NodeKind, number>> = {
   python: 200,
   lean: 200,
   literature: 200,
-  toolbox: 300,
+  task: 200,
 };
 
 /** Use saved measurements when available; otherwise estimate by card kind. */

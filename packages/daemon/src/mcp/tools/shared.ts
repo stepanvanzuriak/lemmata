@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { Db } from "core";
-import type { Toolchain } from "shared";
+import { TASK_TYPES, type Toolchain } from "shared";
 import { z } from "zod";
 import { ArxivError, type ArxivClient } from "../../arxiv/arxiv.js";
 import { findCard } from "../../cards/find.js";
@@ -78,14 +78,36 @@ export const cardFields = {
     .string()
     .optional()
     .describe("Full body; math in $...$ or $$...$$"),
-  label: z.string().optional().describe("Hypothesis label such as H3"),
+  label: z
+    .string()
+    .optional()
+    .describe("Hypothesis or task label such as H3 or T2"),
+  taskType: z
+    .enum(TASK_TYPES)
+    .optional()
+    .describe("Task cards: what the learner does"),
+  criteria: z
+    .string()
+    .optional()
+    .describe("Task cards: what a complete answer must show"),
+  resources: z
+    .array(z.string().trim().min(1).max(300))
+    .max(8)
+    .optional()
+    .describe(
+      "Task cards: where to look (card labels, arXiv ids the learner added, book sections, search terms). Pointers, never the answer.",
+    ),
+  review: z
+    .string()
+    .optional()
+    .describe(
+      "Task cards, Reviewer only: the verdict in a few sentences, set with status accepted or needs-work",
+    ),
   source: z.string().optional().describe("Code for python and lean cards"),
-  python: z
+  module: z
     .string()
     .optional()
-    .describe("Reusable Python snippet in a toolbox card"),
-  lean: z
-    .string()
-    .optional()
-    .describe("Reusable Lean snippet in a toolbox card"),
+    .describe(
+      'Python and lean cards: a module name, such as Grid.Bounds (Lean) or grid_tools (Python), makes the card importable from any card in the project with `import <module>`. Unique per language in the project. Pass "" to stop it being a module.',
+    ),
 };

@@ -29,12 +29,18 @@ import { frontierContext, stalledProverRuns } from "./cards/frontier.js";
 import { loadDetail } from "./cards/load.js";
 import { archiveNodes } from "./cards/archive.js";
 import { literatureCardFor } from "./cards/literature.js";
-import { isArchived, type Author, type RunContext } from "./cards/types.js";
+import {
+  isArchived,
+  isModule,
+  type Author,
+  type RunContext,
+} from "./cards/types.js";
 import { memoryPreamble } from "./memory.js";
 import { mcpConfigFor, registerRun, unregisterRun } from "./mcp/registry.js";
-import { CANVAS_INSTRUCTIONS } from "./mcp/instructions.js";
+import { instructionsFor } from "./mcp/instructions.js";
 import type { ToolDeps } from "./mcp/tools/index.js";
-import { ROLE_PROMPTS } from "./roles.js";
+import { LEARNING_ROLE_PROMPTS, ROLE_PROMPTS } from "./roles.js";
+import { isFinished, preprintDir } from "./preprint/store.js";
 import { projectDir } from "./runCard.js";
 import { parseTask, taskPrompt } from "./tasks.js";
 import { resolveModel } from "./providers.js";
@@ -47,6 +53,9 @@ export const MAX_TURNS = 30;
 
 /** The referee reads and writes a few notes; longer loops only re-read context. */
 const ROLE_MAX_TURNS: Partial<Record<string, number>> = { referee: 12 };
+
+/** An export reads every card and writes two whole documents, so it runs until it is done or stopped. */
+const UNCAPPED_ROLES = new Set<string>(["export"]);
 
 /** Claude's prompt cache lives an hour; resuming an older session re-writes its whole history. */
 const CLAUDE_RESUME_WINDOW_MS = 55 * 60_000;
@@ -87,6 +96,10 @@ export function abortRuns(canvasId: string, runKey?: string): number {
 /** Sent once, in the same session, when a prover run ends without touching the canvas. */
 export const STUCK_NUDGE =
   "You changed nothing on the canvas. Record what you learned on the target card: the exact obstruction and the most promising next step. Add a new card only if it is a concrete check or a sub-lemma that is clearly easier than the target; do not add one just to show progress. Then reply in two sentences.";
+
+/** Sent once, in the same session, when an export run ends before finish_preprint accepted the files. */
+export const UNFINISHED_NUDGE =
+  "The preprint is not finished: finish_preprint has not accepted it yet. Continue from the drafts (read_preprint shows them), fix what finish_preprint reports, and stop only when it succeeds.";
 
 const staleNotice = (canvas: string) =>
   `This session continues an earlier run, and the canvas has changed since. What you remember of it may be out of date: cards were added and hypotheses settled. This is the canvas now; trust it over your memory.\n\n${canvas}`;
@@ -131,6 +144,7 @@ export async function startChat(
     throw new CanvasNotFound(`canvas ${canvasId} not found`);
   }
 
+  const learning = canvas.project.mode === "learning";
   const detail = await loadDetail(db, canvasId);
   const command = parseCommand(request.text);
   const task = command ? null : parseTask(request.text);
@@ -155,6 +169,13 @@ export async function startChat(
         `No card matches "${command.ref}". Use goal, a label such as H2, or a card id.`,
       );
     }
+  }
+
+  if (task?.role === "literature" && learning) {
+    throw new ConflictError(
+      "no_agent",
+      "In a learning project you search the literature. Ask the Mentor for a reading task instead.",
+    );
   }
 
   if (task) {
@@ -192,8 +213,8 @@ export async function startChat(
 
   const role = agent?.role ?? task?.role ?? "assistant";
   const author: Author = agent
-    ? { role: agent.role, agentId: agent.id }
-    : { role };
+    ? { role: agent.role, agentId: agent.id, learning }
+    : { role, learning };
   const run: RunInfo = {
     runKey,
     role,
@@ -226,23 +247,28 @@ export async function startChat(
       }
     };
 
-    /** Archives what was on the canvas before the run, once the run has written its key points. */
+    /** Archive previous cards and all modules once the run has written key points. */
     const finishReset = async (
       attempt: { id: string; status: string },
       command: ChatMessage,
     ) => {
       const before = new Set(detail.nodes.map((n) => n.id));
       const current = await loadDetail(db, canvasId);
-      const added = current.nodes.filter((n) => !before.has(n.id));
+      const hasKeyPoints = current.nodes.some(
+        (n) =>
+          !before.has(n.id) &&
+          !isModule(n) &&
+          !isArchived(n) &&
+          n.kind !== "goal",
+      );
       const replaced = current.nodes.filter(
         (n) =>
-          before.has(n.id) &&
+          (before.has(n.id) || isModule(n)) &&
           n.kind !== "goal" &&
-          n.kind !== "toolbox" &&
           !isArchived(n),
       );
 
-      if (attempt.status !== "done" || added.length === 0) {
+      if (attempt.status !== "done" || !hasKeyPoints) {
         await emit({
           type: "warning",
           message: "The reset wrote no key points, so nothing was archived.",
@@ -309,7 +335,7 @@ export async function startChat(
             )) ?? undefined);
       const promptFor = () => {
         if (command && target) {
-          return expandCommand(command, target, detail);
+          return expandCommand(command, target, detail, learning);
         }
         if (task && target) {
           return taskPrompt(task, target, literature?.card);
@@ -324,22 +350,22 @@ export async function startChat(
       secret = registerRun(runContext);
 
       const cwd = await projectDir(db, canvasId, deps.workspaceDir);
-      const attempts =
-        role === "prover" ? await listAttempts(db, { canvasId }) : [];
-      const frontier =
-        role === "prover"
-          ? frontierContext(
-              detail,
-              target,
-              stalledProverRuns(detail, attempts),
-              attempts,
-              Boolean(command?.instructions),
-            )
-          : null;
+      // The frontier steers a prover toward proofs; a Mentor sets tasks instead.
+      const proving = role === "prover" && !learning;
+      const attempts = proving ? await listAttempts(db, { canvasId }) : [];
+      const frontier = proving
+        ? frontierContext(
+            detail,
+            target,
+            stalledProverRuns(detail, attempts),
+            attempts,
+            Boolean(command?.instructions),
+          )
+        : null;
       const systemPromptAddendum = [
-        `Project: ${project.title}\n${project.statement}`,
+        `${learning ? "Learning project" : "Project"}: ${project.title}\n${project.statement}`,
         await memoryPreamble(db, project.id),
-        ROLE_PROMPTS[role],
+        (learning ? LEARNING_ROLE_PROMPTS : ROLE_PROMPTS)[role],
         frontier,
         // A resumed run already gets the current canvas in its first prompt.
         resumeSessionId
@@ -348,6 +374,7 @@ export async function startChat(
       ]
         .filter(Boolean)
         .join("\n\n");
+      const uncapped = UNCAPPED_ROLES.has(role);
       const mcpServers = mcpConfigFor(secret, deps.port());
       const attemptOnce = (nudge?: { prompt: string; sessionId: string }) =>
         runAttempt(
@@ -357,7 +384,9 @@ export async function startChat(
             projectId: project.id,
             canvasId,
             title: request.text.slice(0, 80),
-            maxTokens: agent?.tokenCap ?? DEFAULT_MAX_TOKENS,
+            maxTokens: uncapped
+              ? Infinity
+              : (agent?.tokenCap ?? DEFAULT_MAX_TOKENS),
             signal: controller.signal,
             transcript: deps.devMode
               ? {
@@ -367,7 +396,7 @@ export async function startChat(
                   agentId: agent?.id,
                   target: target?.id,
                   runKey,
-                  mcpInstructions: CANVAS_INSTRUCTIONS,
+                  mcpInstructions: instructionsFor(author),
                 }
               : undefined,
             onStart: (started) => {
@@ -381,7 +410,9 @@ export async function startChat(
                 ? { provider: adapter.name, id: modelId }
                 : undefined,
               systemPromptAddendum,
-              maxTurns: ROLE_MAX_TURNS[role] ?? MAX_TURNS,
+              maxTurns: uncapped
+                ? undefined
+                : (ROLE_MAX_TURNS[role] ?? MAX_TURNS),
               mcpServers,
             },
           },
@@ -425,7 +456,7 @@ export async function startChat(
 
       // A prover that gave up without leaving anything gets one more turn to make the target smaller.
       if (
-        role === "prover" &&
+        proving &&
         attempt.status === "done" &&
         touched.size === 0 &&
         attempt.sessionId
@@ -436,6 +467,29 @@ export async function startChat(
           prompt: STUCK_NUDGE,
           sessionId: attempt.sessionId,
         });
+      }
+
+      if (task?.role === "export") {
+        const dir = preprintDir(deps.workspaceDir, canvasId, userMessage.id);
+
+        if (
+          attempt.status === "done" &&
+          attempt.sessionId &&
+          !(await isFinished(dir))
+        ) {
+          reply += "\n\n";
+          await emit({ type: "text", text: "\n\n" });
+          attempt = await attemptOnce({
+            prompt: UNFINISHED_NUDGE,
+            sessionId: attempt.sessionId,
+          });
+        }
+        if (!(await isFinished(dir))) {
+          await emit({
+            type: "warning",
+            message: "The export ended before the preprint was finished.",
+          });
+        }
       }
 
       if (task?.role === "reset") {

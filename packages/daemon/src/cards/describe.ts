@@ -1,14 +1,20 @@
 import {
   cardStatus,
+  type CardRun,
   type CanvasDetail,
   type CanvasNode,
   type LiteraturePayload,
 } from "shared";
 import { editRight } from "./rights.js";
 import { describeProgress } from "./progress.js";
+import { rawOutput, runSections } from "./runOutput.js";
+import { indexModule, type ModuleLanguage } from "./moduleIndex.js";
 import { fieldsOf, isArchived, isResolved, type Author } from "./types.js";
 
 const FULL_CHARS = 8_000;
+/** Per field in get_card; longer fields are read in pages with get_card field and offset. */
+export const PAGE_CHARS = 20_000;
+const PREAMBLE_CHARS = 4_000;
 const DETAIL_CHARS = 1_500;
 const BRIEF_CHARS = 200;
 
@@ -19,17 +25,83 @@ export const clip = (text: string, max: number) =>
     ? `${text.slice(0, max)}... [${text.length - max} more chars]`
     : text;
 
+/** The fields get_card can page through. */
+export const PAGED_FIELDS = [
+  "text",
+  "markdown",
+  "source",
+  "answer",
+  "criteria",
+  "review",
+  "output",
+] as const;
+export type PagedField = (typeof PAGED_FIELDS)[number];
+
+const pageHint = (card: CanvasNode, field: PagedField, offset: number) =>
+  `get_card ${card.id} with field "${field}" and offset ${offset} reads on`;
+
+/** A field cut at a page, with how to read the rest. */
+const clipPage = (card: CanvasNode, field: PagedField, text: string) =>
+  text.length > PAGE_CHARS
+    ? `${text.slice(0, PAGE_CHARS)}... [${text.length - PAGE_CHARS} more chars; ${pageHint(card, field, PAGE_CHARS)}]`
+    : text;
+
+export function fieldValue(card: CanvasNode, field: PagedField) {
+  if (field === "output") {
+    const run = (card.payload as { run?: CardRun }).run;
+    return run ? rawOutput(run) : undefined;
+  }
+  const value = fieldsOf(card)[field];
+  return typeof value === "string" ? value : undefined;
+}
+
+/** One page of a long field, for get_card with field and offset. */
+export function describePage(
+  card: CanvasNode,
+  field: PagedField,
+  offset: number,
+) {
+  const value = fieldValue(card, field);
+
+  if (!value) {
+    return `[${card.id}] has no ${field}.`;
+  }
+  const end = Math.min(offset + PAGE_CHARS, value.length);
+  return [
+    `[${card.id}] ${field}, chars ${offset}-${end} of ${value.length}:`,
+    value.slice(offset, end),
+    end < value.length ? `[${pageHint(card, field, end)}]` : "[end]",
+  ].join("\n");
+}
+
 const nameOf = (card: CanvasNode) =>
   fieldsOf(card).label ?? `"${fieldsOf(card).title ?? card.id}"`;
 
-function runLines(card: CanvasNode, max: number): string[] {
+/** A long module is read by declaration: its preamble and an outline, with where to read more. */
+function moduleOutline(card: CanvasNode, source: string): string[] {
+  const language = card.kind as ModuleLanguage;
+  const entries = indexModule(source, language);
+  const all = source.split("\n");
+  const first = Math.min(...entries.map((e) => e.startLine), all.length + 1);
+  const preamble = all
+    .slice(0, first - 1)
+    .join("\n")
+    .trim();
+
+  return [
+    `  source: ${all.length} lines, ${entries.length} declarations, too long to show whole. get_module_index lists them and get_module_declaration reads one; ${pageHint(card, "source", 0)} through the whole source.`,
+    ...(preamble
+      ? [
+          `  preamble (before the first declaration):\n${clip(preamble, PREAMBLE_CHARS)}`,
+        ]
+      : []),
+  ];
+}
+
+function runLines(card: CanvasNode, level: Level): string[] {
   const run = (
     card.payload as {
-      run?: {
-        badge: string;
-        output: { stdout: string; stderr: string };
-        figures?: unknown[];
-      };
+      run?: CardRun;
     }
   ).run;
 
@@ -45,12 +117,22 @@ function runLines(card: CanvasNode, max: number): string[] {
       ? ` · ${count} figure${count > 1 ? "s" : ""}`
       : "";
   const lines = [`  run: ${run.badge}${figures}`];
-  const output = [run.output.stdout, run.output.stderr]
-    .filter((s) => s.trim())
-    .join("\n");
 
-  if (output && max > BRIEF_CHARS) {
-    lines.push(`  output:\n${clip(output, max)}`);
+  if (level !== "full" && level !== "complete") {
+    return lines;
+  }
+  const more =
+    level === "complete" ? `; ${pageHint(card, "output", 0)} raw` : "";
+  const sections = runSections(
+    run as CardRun,
+    level === "complete" ? PAGE_CHARS : FULL_CHARS,
+    more,
+  );
+
+  if (sections.length > 0) {
+    lines.push(
+      `  output:\n${sections.map(([heading, body]) => (sections.length > 1 ? `${heading}:\n${body}` : body)).join("\n")}`,
+    );
   }
   return lines;
 }
@@ -85,6 +167,42 @@ function literatureLines(card: CanvasNode, level: Level): string[] {
   return lines;
 }
 
+function taskLines(
+  card: CanvasNode,
+  level: Level,
+  cut: (field: PagedField, text: string) => string,
+): string[] {
+  if (card.kind !== "task") {
+    return [];
+  }
+
+  const p = fieldsOf(card);
+  const lines: string[] = [];
+
+  if (p.taskType) {
+    lines.push(`  type: ${p.taskType}`);
+  }
+  if (p.criteria && level !== "brief") {
+    lines.push(`  criteria: ${cut("criteria", p.criteria)}`);
+  }
+  if (p.resources?.length && level !== "brief") {
+    lines.push(`  resources: ${p.resources.join("; ")}`);
+  }
+  if (p.answer) {
+    lines.push(
+      level === "brief"
+        ? "  answer: submitted"
+        : `  learner's answer:\n${cut("answer", p.answer)}`,
+    );
+  } else {
+    lines.push("  answer: none yet");
+  }
+  if (p.review && level !== "brief") {
+    lines.push(`  review: ${cut("review", p.review)}`);
+  }
+  return lines;
+}
+
 function describeCard(
   card: CanvasNode,
   detail: CanvasDetail,
@@ -98,6 +216,7 @@ function describeCard(
     p.label,
     `"${p.title ?? ""}"`,
     status && `status: ${status.label}`,
+    p.module && `module: ${p.module} (import ${p.module})`,
     p.tags?.length && `topics: ${p.tags.join(", ")}`,
     isResolved(card) && "resolved",
     `you may change: ${editRight(card, author)}`,
@@ -110,38 +229,37 @@ function describeCard(
   }
 
   const max = {
-    complete: Infinity,
+    complete: PAGE_CHARS,
     full: FULL_CHARS,
     detail: DETAIL_CHARS,
     brief: BRIEF_CHARS,
   }[level];
   const lines = [head];
+  const cut = (field: PagedField, text: string) =>
+    level === "complete" ? clipPage(card, field, text) : clip(text, max);
   // Source and run output are bulky; only the cards in focus carry them, get_card reads the rest.
   const bulky = level === "full" || level === "complete";
 
   if (p.text) {
-    lines.push(`  text: ${clip(p.text, max)}`);
+    lines.push(`  text: ${cut("text", p.text)}`);
   }
   // Before the markdown: a long body may be cut off by the agent's tool, its progress should not be.
   if (p.progress) {
     lines.push(...describeProgress(p.progress, detail, level === "brief"));
   }
   if (p.markdown && level !== "brief") {
-    lines.push(`  markdown: ${clip(p.markdown, max)}`);
+    lines.push(`  markdown: ${cut("markdown", p.markdown)}`);
   }
   if (p.source && bulky) {
-    lines.push(`  source:\n${clip(p.source, max)}`);
+    lines.push(
+      ...(p.module && p.source.length > max
+        ? moduleOutline(card, p.source)
+        : [`  source:\n${cut("source", p.source)}`]),
+    );
   }
-  if (card.kind === "toolbox" && bulky) {
-    if (p.python) {
-      lines.push(`  reusable Python:\n${clip(p.python, max)}`);
-    }
-    if (p.lean) {
-      lines.push(`  reusable Lean:\n${clip(p.lean, max)}`);
-    }
-  }
-  lines.push(...runLines(card, bulky ? max : BRIEF_CHARS));
+  lines.push(...runLines(card, level));
   lines.push(...literatureLines(card, level));
+  lines.push(...taskLines(card, level, cut));
 
   return lines.join("\n");
 }

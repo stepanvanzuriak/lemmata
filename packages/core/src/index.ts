@@ -31,7 +31,6 @@ export {
   GoalNodeError,
   BranchError,
   branchCanvas,
-  UniqueToolboxError,
   NotFoundError,
   type CanvasDetail,
   type NodeInput,
@@ -41,11 +40,22 @@ export {
 export {
   EDGE_KINDS,
   NODE_CREATORS,
+  PROJECT_MODES,
+  type ProjectMode,
   type Canvas,
   type CanvasNode,
   type CanvasEdge,
 } from "./db/schema.js";
 export { searchProjects } from "./search.js";
+export {
+  assertModuleName,
+  isModuleKind,
+  listModules,
+  moduleNameProblem,
+  ModuleNameError,
+  type ModuleCard,
+  type ModuleKind,
+} from "./modules.js";
 export { ulid, isoNow } from "./ids.js";
 export { addAttemptEvent, listAttemptEvents } from "./transcripts.js";
 

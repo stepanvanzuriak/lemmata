@@ -33,18 +33,25 @@ export const registerSearchCardHistory: RegisterTool = (
         limit: z.number().int().min(1).max(20).default(5),
         offset: z.number().int().min(0).default(0),
       },
-      annotations: { readOnlyHint: true },
     },
     ({ id, query, limit, offset }) =>
       guard(async () => {
         const { card } = await find(id);
         const wanted = (query ?? "").toLowerCase();
+        const history = await listCardExchanges(db, card.id);
+        // A branched card's history includes runs by the old canvas's agents.
+        const canvases = new Set([
+          run.canvasId,
+          ...history.map((e) => (e.request ?? e.reply)!.canvasId),
+        ]);
         const roles = new Map(
-          (await listAgents(db, run.canvasId)).map((a) => [a.id, a.role]),
+          (
+            await Promise.all([...canvases].map((id) => listAgents(db, id)))
+          ).flatMap((agents) => agents.map((a) => [a.id, a.role] as const)),
         );
         const includes = (m: ChatMessage | null) =>
           Boolean(m?.text.toLowerCase().includes(wanted));
-        const matches = (await listCardExchanges(db, run.canvasId, card.id))
+        const matches = history
           // The run asking this question is not history yet.
           .filter((e) => !run.requestId || e.request?.id !== run.requestId)
           .filter((e) => !wanted || includes(e.request) || includes(e.reply))

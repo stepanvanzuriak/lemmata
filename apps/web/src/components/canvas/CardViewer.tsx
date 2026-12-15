@@ -11,6 +11,7 @@ import {
   TextField,
 } from "@heroui/react";
 import { Check, ChevronDown, Copy, TrashBin } from "@gravity-ui/icons";
+import { BRANCHABLE_KINDS } from "shared";
 import type { CanvasNode, UpdateNodeRequest } from "shared";
 import {
   useBranchNode,
@@ -22,7 +23,7 @@ import {
 } from "../../api/canvases";
 import { paths } from "../../lib/paths";
 import { CardTags } from "./CardTags";
-import { CodeBlock, CodeSection } from "../common/CodeBlock";
+import { CodeBlock } from "../common/CodeBlock";
 import { Markdown } from "../common/Markdown";
 import { fieldsOf, isArchived, KIND_LABELS, paperOf } from "./kinds";
 import { RunPanel } from "./RunPanel";
@@ -33,6 +34,7 @@ import { workOnStep } from "../../lib/progress";
 import { useChatStore } from "../../stores/chat";
 import { LiteraturePanel } from "./LiteraturePanel";
 import { PaperPanel } from "./PaperPanel";
+import { TaskPanel } from "./TaskPanel";
 
 const STATUSES: Partial<Record<CanvasNode["kind"], string[]>> = {
   goal: ["open", "proved", "disproved"],
@@ -49,7 +51,6 @@ const READ_ONLY = new Set<CanvasNode["kind"]>([
 
 const isCode = (node: CanvasNode) =>
   node.kind === "python" || node.kind === "lean";
-const isToolbox = (node: CanvasNode) => node.kind === "toolbox";
 
 function CopyIdButton({ id }: { id: string }) {
   const [copied, setCopied] = useState(false);
@@ -116,19 +117,15 @@ function ReadView({
         <Markdown className="text-sm text-lm-ink2">{p.markdown}</Markdown>
       )}
       <CardTags tags={p.tags} />
+      {isCode(node) && p.module && (
+        <div className="text-sm text-lm-ink2">
+          Module <code className="font-mono">{p.module}</code>: other cards in
+          this project import it with{" "}
+          <code className="font-mono">import {p.module}</code>.
+        </div>
+      )}
       {isCode(node) && (
         <CodeBlock source={p.source || " "} language={node.kind} />
-      )}
-      {isToolbox(node) && (
-        <div className="flex min-w-0 flex-col gap-3">
-          {(["python", "lean"] as const).map((language) => (
-            <CodeSection
-              key={language}
-              language={language}
-              source={p[language] || "No snippet"}
-            />
-          ))}
-        </div>
       )}
     </div>
   );
@@ -139,11 +136,13 @@ function EditForm({
   onSave,
   onCancel,
   isPending,
+  error,
 }: {
   node: CanvasNode;
   onSave: (patch: UpdateNodeRequest) => void;
   onCancel: VoidFunction;
   isPending: boolean;
+  error?: string;
 }) {
   const p = fieldsOf(node);
 
@@ -164,19 +163,16 @@ function EditForm({
           ),
         );
         const patch: UpdateNodeRequest = isCode(node)
-          ? { title: value("title"), source: value("source") }
-          : isToolbox(node)
-            ? {
-                title: value("title"),
-                text: value("text"),
-                python: value("python"),
-                lean: value("lean"),
-              }
-            : {
-                title: value("title"),
-                text: value("text"),
-                markdown: value("markdown"),
-              };
+          ? {
+              title: value("title"),
+              source: value("source"),
+              module: value("module").trim(),
+            }
+          : {
+              title: value("title"),
+              text: value("text"),
+              markdown: value("markdown"),
+            };
         onSave({ ...patch, tags });
       }}
     >
@@ -189,23 +185,17 @@ function EditForm({
         <Input placeholder="Number theory, Graph theory" />
       </TextField>
       {isCode(node) ? (
-        <TextField name="source" defaultValue={p.source ?? ""}>
-          <Label>Source</Label>
-          <TextArea rows={14} className="font-mono text-xs" />
-        </TextField>
-      ) : isToolbox(node) ? (
         <>
-          <TextField name="text" defaultValue={p.text ?? ""}>
-            <Label>Description</Label>
-            <TextArea rows={3} />
+          <TextField name="module" defaultValue={p.module ?? ""}>
+            <Label>Module name (optional)</Label>
+            <Input
+              className="font-mono"
+              placeholder={node.kind === "lean" ? "Grid.Bounds" : "grid_tools"}
+            />
           </TextField>
-          <TextField name="python" defaultValue={p.python ?? ""}>
-            <Label>Python snippet</Label>
-            <TextArea rows={8} className="font-mono text-xs" />
-          </TextField>
-          <TextField name="lean" defaultValue={p.lean ?? ""}>
-            <Label>Lean snippet</Label>
-            <TextArea rows={8} className="font-mono text-xs" />
+          <TextField name="source" defaultValue={p.source ?? ""}>
+            <Label>Source</Label>
+            <TextArea rows={14} className="font-mono text-xs" />
           </TextField>
         </>
       ) : (
@@ -219,6 +209,11 @@ function EditForm({
             <TextArea rows={8} />
           </TextField>
         </>
+      )}
+      {error && (
+        <p role="alert" className="m-0 text-sm text-lm-danger">
+          {error}
+        </p>
       )}
       <div className="flex justify-end gap-2">
         <Button variant="tertiary" onPress={onCancel}>
@@ -324,25 +319,23 @@ export function CardViewer({
               Edit
             </Button>
           )}
-          {node.kind !== "goal" &&
-            node.kind !== "toolbox" &&
-            node.kind !== "canvas" && (
-              <Button
-                size="sm"
-                variant="tertiary"
-                className="h-8 min-w-0 px-3 text-sm"
-                aria-label="Move to a new canvas"
-                isPending={branch.isPending}
-                onPress={() =>
-                  branch.mutate(node.id, {
-                    onSuccess: ({ canvas }) =>
-                      navigate(`${paths.canvas}/${canvas.id}`),
-                  })
-                }
-              >
-                New canvas
-              </Button>
-            )}
+          {BRANCHABLE_KINDS.includes(node.kind) && (
+            <Button
+              size="sm"
+              variant="tertiary"
+              className="h-8 min-w-0 px-3 text-sm"
+              aria-label="Move to a new canvas"
+              isPending={branch.isPending}
+              onPress={() =>
+                branch.mutate(node.id, {
+                  onSuccess: ({ canvas }) =>
+                    navigate(`${paths.canvas}/${canvas.id}`),
+                })
+              }
+            >
+              New canvas
+            </Button>
+          )}
           {node.kind !== "goal" && (
             <Button
               size="sm"
@@ -380,6 +373,7 @@ export function CardViewer({
         <EditForm
           node={node}
           isPending={updateNode.isPending}
+          error={updateNode.error?.message}
           onCancel={() => setEditing(false)}
           onSave={(patch) =>
             updateNode.mutate(
@@ -404,6 +398,10 @@ export function CardViewer({
       )}
 
       {node.kind === "arxiv" && <PaperPanel canvasId={canvasId} node={node} />}
+
+      {node.kind === "task" && !editing && (
+        <TaskPanel key={node.id} canvasId={canvasId} node={node} />
+      )}
 
       {!editing && <CardHistory canvasId={canvasId} nodeId={node.id} />}
     </aside>

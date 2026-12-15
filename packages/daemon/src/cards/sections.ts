@@ -1,3 +1,26 @@
+const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
+
+/** Whether each line sits inside a fenced code block (fence lines included). */
+function fencedLines(lines: string[]) {
+  let open: string | null = null;
+
+  return lines.map((line) => {
+    const fence = line.match(FENCE)?.[1];
+
+    if (open) {
+      if (fence && fence[0] === open[0] && fence.length >= open.length) {
+        open = null;
+      }
+      return true;
+    }
+    if (fence) {
+      open = fence;
+      return true;
+    }
+    return false;
+  });
+}
+
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
@@ -14,7 +37,10 @@ export function replaceSection(
   const title = heading.trim().replace(/^#+\s*/, "");
   const lines = markdown.split("\n");
   const pattern = new RegExp(`^(#{1,6})\\s+${escape(title)}\\s*#*\\s*$`, "i");
-  const start = lines.findIndex((line) => pattern.test(line));
+  const fenced = fencedLines(lines);
+  const start = lines.findIndex(
+    (line, index) => !fenced[index] && pattern.test(line),
+  );
   const body = content.trim();
 
   if (start < 0) {
@@ -24,7 +50,7 @@ export function replaceSection(
   let end = start + 1;
 
   while (end < lines.length) {
-    const next = lines[end]!.match(/^(#{1,6})\s/);
+    const next = fenced[end] ? null : lines[end]!.match(/^(#{1,6})\s/);
     if (next && next[1]!.length <= level) {
       break;
     }

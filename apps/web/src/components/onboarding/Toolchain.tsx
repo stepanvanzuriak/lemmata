@@ -1,7 +1,8 @@
-import { Chip, Typography } from "@heroui/react";
+import type { ReactNode } from "react";
+import { Button, Chip, Spinner, Typography } from "@heroui/react";
 import { CircleCheckFill, CircleDashed } from "@gravity-ui/icons";
-import type { Toolchain as ToolchainInfo } from "shared";
-import { useWorkspace } from "../../api/workspace";
+import type { MathlibStatus, Toolchain as ToolchainInfo } from "shared";
+import { useInstallMathlib, useWorkspace } from "../../api/workspace";
 import { ErrorNote, Loading } from "../common/State";
 
 type Tool = {
@@ -46,6 +47,127 @@ const TOOLS: Tool[] = [
 const shortVersion = (version: string) =>
   version.match(/\d+(\.\d+)+/)?.[0] ?? version;
 
+const Command = ({ children }: { children: ReactNode }) => (
+  <code className="w-fit max-w-full overflow-x-auto rounded-md bg-lm-code px-2 py-1 font-mono text-xs whitespace-pre-wrap text-lm-code-fg">
+    {children}
+  </code>
+);
+
+function Row({
+  found,
+  busy = false,
+  name,
+  badge,
+  why,
+  children,
+}: {
+  found: boolean;
+  busy?: boolean;
+  name: string;
+  badge: ReactNode;
+  why: string;
+  children?: ReactNode;
+}) {
+  return (
+    <li className="flex items-start gap-3 rounded-xl border border-lm-line px-3.5 py-3">
+      {busy ? (
+        <Spinner
+          size="sm"
+          aria-label="Installing"
+          className="mt-0.5 shrink-0"
+        />
+      ) : found ? (
+        <CircleCheckFill
+          width={18}
+          height={18}
+          aria-label="Found"
+          className="mt-0.5 shrink-0 text-lm-accent"
+        />
+      ) : (
+        <CircleDashed
+          width={18}
+          height={18}
+          aria-label="Missing"
+          className="mt-0.5 shrink-0 text-lm-muted"
+        />
+      )}
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <Typography type="body-sm" className="font-semibold">
+            {name}
+          </Typography>
+          {badge}
+        </div>
+        <Typography type="body-xs" color="muted">
+          {why}
+        </Typography>
+        {children}
+      </div>
+    </li>
+  );
+}
+
+/** The daemon sets Mathlib up itself once Lean is found; this shows how far it got. */
+function MathlibRow({
+  status,
+  lean,
+}: {
+  status: MathlibStatus;
+  lean: boolean;
+}) {
+  const install = useInstallMathlib();
+  const busy = status.state === "installing" || install.isPending;
+  const why =
+    "Lets Lean cards import Mathlib. Lemmata downloads it (about 5 GB) into its cache once Lean is installed.";
+
+  const badge =
+    status.state === "ready" ? (
+      <span className="font-mono text-xs text-lm-muted">ready</span>
+    ) : busy ? (
+      <Chip size="sm" variant="soft">
+        Installing...
+      </Chip>
+    ) : status.state === "failed" ? (
+      <Chip size="sm" variant="soft" color="danger">
+        Setup failed
+      </Chip>
+    ) : (
+      <Chip size="sm" variant="soft">
+        {lean ? "Not installed (optional)" : "Needs Lean"}
+      </Chip>
+    );
+
+  return (
+    <Row
+      found={status.state === "ready"}
+      busy={busy}
+      name="Mathlib"
+      badge={badge}
+      why={why}
+    >
+      {busy && (
+        <Typography type="body-xs" color="muted">
+          This can take several minutes. You can keep going; Lean cards use core
+          Lean until it is done.
+        </Typography>
+      )}
+      {!busy && status.state === "failed" && status.error && (
+        <Command>{status.error}</Command>
+      )}
+      {lean && !busy && status.state !== "ready" && (
+        <Button
+          size="sm"
+          variant="tertiary"
+          className="w-fit"
+          onPress={() => install.mutate()}
+        >
+          {status.state === "failed" ? "Retry setup" : "Install Mathlib"}
+        </Button>
+      )}
+    </Row>
+  );
+}
+
 export function Toolchain() {
   const { data, error, isPending, refetch } = useWorkspace();
 
@@ -63,56 +185,32 @@ export function Toolchain() {
         const version = data.toolchain[key];
 
         return (
-          <li
+          <Row
             key={key}
-            className="flex items-start gap-3 rounded-xl border border-lm-line px-3.5 py-3"
+            found={Boolean(version)}
+            name={name}
+            why={why}
+            badge={
+              version ? (
+                <span className="font-mono text-xs text-lm-muted">
+                  {shortVersion(version)}
+                </span>
+              ) : (
+                <Chip
+                  size="sm"
+                  variant="soft"
+                  color={need === "required" ? "danger" : "default"}
+                >
+                  {need === "required" ? "Missing" : `Not found (${need})`}
+                </Chip>
+              )
+            }
           >
-            {version ? (
-              <CircleCheckFill
-                width={18}
-                height={18}
-                aria-label="Found"
-                className="mt-0.5 shrink-0 text-lm-accent"
-              />
-            ) : (
-              <CircleDashed
-                width={18}
-                height={18}
-                aria-label="Missing"
-                className="mt-0.5 shrink-0 text-lm-muted"
-              />
-            )}
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <Typography type="body-sm" className="font-semibold">
-                  {name}
-                </Typography>
-                {version ? (
-                  <span className="font-mono text-xs text-lm-muted">
-                    {shortVersion(version)}
-                  </span>
-                ) : (
-                  <Chip
-                    size="sm"
-                    variant="soft"
-                    color={need === "required" ? "danger" : "default"}
-                  >
-                    {need === "required" ? "Missing" : `Not found (${need})`}
-                  </Chip>
-                )}
-              </div>
-              <Typography type="body-xs" color="muted">
-                {why}
-              </Typography>
-              {!version && (
-                <code className="w-fit max-w-full overflow-x-auto rounded-md bg-lm-code px-2 py-1 font-mono text-xs text-lm-code-fg">
-                  {install}
-                </code>
-              )}
-            </div>
-          </li>
+            {!version && <Command>{install}</Command>}
+          </Row>
         );
       })}
+      <MathlibRow status={data.mathlib} lean={Boolean(data.toolchain.lean)} />
     </ul>
   );
 }

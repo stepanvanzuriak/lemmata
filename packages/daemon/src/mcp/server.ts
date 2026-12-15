@@ -3,7 +3,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import type { Handler } from "hono";
 import { VERSION } from "shared/version";
 import { addAttemptEvent } from "core";
-import { CANVAS_INSTRUCTIONS } from "./instructions.js";
+import { instructionsFor } from "./instructions.js";
 import { lookupRun } from "./registry.js";
 import { registerTools, type ToolDeps } from "./tools/index.js";
 
@@ -18,7 +18,9 @@ export function mcpHandler(deps: ToolDeps): Handler {
 
     const server = new McpServer(
       { name: "lemmata", version: VERSION },
-      { instructions: CANVAS_INSTRUCTIONS },
+      {
+        instructions: instructionsFor(run.author),
+      },
     );
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,

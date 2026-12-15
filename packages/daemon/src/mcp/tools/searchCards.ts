@@ -40,8 +40,7 @@ export function matchCards(nodes: CanvasNode[], filters: Filters) {
       p.text,
       p.markdown,
       p.source,
-      p.python,
-      p.lean,
+      p.module,
     ];
     const match = wanted
       ? fields.find(
@@ -85,7 +84,6 @@ export const registerSearchCards: RegisterTool = (server, { detail }) => {
       description:
         "Search this canvas's cards without reading full bodies or links. Case-insensitive substring search across ids, labels, titles, text, markdown and code. Omit query for a compact card index. Returns bounded metadata and matching snippets; use get_card for full content. Archived cards are hidden by default. To look beyond this canvas, use search_project_cards.",
       inputSchema: searchFilters,
-      annotations: { readOnlyHint: true },
     },
     ({ query, kind, limit, offset, includeArchived }) =>
       guard(async () => {

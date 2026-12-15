@@ -247,7 +247,7 @@ export async function runPython(
   source: string,
   python: PythonCommand,
   options: RunOptions = {},
-  toolbox?: string,
+  modules: SourceModule[] = [],
 ): Promise<RunOutput> {
   const dir = await mkdtemp(join(tmpdir(), "lemmata-py-"));
   const card = join(dir, "card.py");
@@ -255,8 +255,9 @@ export async function runPython(
 
   try {
     await writeFile(card, source);
-    if (toolbox) {
-      await writeFile(join(dir, "toolbox.py"), toolbox);
+    const needed = moduleClosure(source, "python", modules);
+    for (const module of needed) {
+      await writeFile(join(dir, `${module.name}.py`), module.source);
     }
     const output = await runProcess(
       python.cmd,
@@ -269,7 +270,7 @@ export async function runPython(
           PYTHONDONTWRITEBYTECODE: "1",
           MPLBACKEND: "Agg",
           PYTHONWARNINGS: "ignore::SyntaxWarning",
-          ...(toolbox ? { PYTHONPATH: dir } : {}),
+          ...(needed.length > 0 ? { PYTHONPATH: dir } : {}),
           ...processOptions.env,
         },
       },
@@ -342,38 +343,121 @@ export function parseLeanOutput(output: string): LeanReport {
   };
 }
 
-const TOOLBOX_IMPORT = /(?:^|\s)import\s+Toolbox(?:\s|$)/m;
+/** A python or lean card that other cards import by name. */
+export type SourceModule = { name: string; source: string };
 
-export const importsToolbox = (source: string) => TOOLBOX_IMPORT.test(source);
+// Lean allows several imports on one line (`import A import B`).
+const LEAN_IMPORT =
+  /(?:^|\s)(?:public\s+)?(?:meta\s+)?import\s+(?:all\s+)?([^\s]+)/g;
+const PYTHON_IMPORT = /^[ \t]*import[ \t]+([^\n#;]+)/gm;
+const PYTHON_FROM = /^[ \t]*from[ \t]+([A-Za-z_][\w.]*)[ \t]+import\b/gm;
 
-export type ToolboxBuild =
+/** Module names a source imports (for python, the top-level package of each). */
+export function importsOf(source: string, kind: "python" | "lean"): string[] {
+  if (kind === "lean") {
+    return [...source.matchAll(LEAN_IMPORT)].map((m) => m[1]!);
+  }
+  const names = [
+    ...[...source.matchAll(PYTHON_IMPORT)].flatMap((m) =>
+      m[1]!.split(",").map((part) => part.trim().split(/\s/)[0]!),
+    ),
+    ...[...source.matchAll(PYTHON_FROM)].map((m) => m[1]!),
+  ];
+  return [...new Set(names.map((name) => name.split(".")[0]!))];
+}
+
+export class ModuleCycleError extends Error {
+  constructor(public readonly cycle: string[]) {
+    super(
+      `Module import cycle: ${cycle.join(" → ")}. A module cannot import itself, directly or through others.`,
+    );
+    this.name = "ModuleCycleError";
+  }
+}
+
+/**
+ * The modules `source` needs, directly or through other modules, each after the
+ * modules it imports. Names that are not modules (libraries) are skipped.
+ */
+export function moduleClosure(
+  source: string,
+  kind: "python" | "lean",
+  available: SourceModule[],
+): SourceModule[] {
+  const byName = new Map(available.map((m) => [m.name, m]));
+  const order: SourceModule[] = [];
+  const done = new Set<string>();
+  const stack: string[] = [];
+
+  const visit = (name: string) => {
+    const module = byName.get(name);
+    if (!module || done.has(name)) {
+      return;
+    }
+    if (stack.includes(name)) {
+      // Python tolerates import cycles; Lean cannot build them.
+      if (kind === "lean") {
+        throw new ModuleCycleError([...stack.slice(stack.indexOf(name)), name]);
+      }
+      return;
+    }
+    stack.push(name);
+    importsOf(module.source, kind).forEach(visit);
+    stack.pop();
+    done.add(name);
+    order.push(module);
+  };
+
+  importsOf(source, kind).forEach(visit);
+  return order;
+}
+
+export type ModuleBuild =
+  | { ok: true; dirs: string[] }
+  | { ok: false; output: RunOutput; report: LeanReport };
+
+type OneBuild =
   | { ok: true; dir: string }
   | { ok: false; output: RunOutput; report: LeanReport };
 
-const toolboxBuilds = new Map<string, Promise<ToolboxBuild>>();
+const moduleBuilds = new Map<string, Promise<OneBuild>>();
 
 const readOptional = (path: string) => readFile(path, "utf8").catch(() => "");
 
+const oleanPath = (dir: string, name: string) =>
+  `${join(dir, ...name.split("."))}.olean`;
+
 /**
- * Compiles the toolbox to `Toolbox.olean` once per source and toolchain, so
- * cards import it instead of re-elaborating it on every check. Builds land in
- * `<leanDir>/toolbox/<hash>`; a finished folder is reused across restarts.
+ * Compiles each module to `<name>.olean`, dependencies first, once per source,
+ * dependencies and toolchain, so cards import them instead of re-elaborating
+ * them on every check. Builds land in `<leanDir>/modules/<hash>`; a finished
+ * folder is reused across restarts.
  */
-export function buildLeanToolbox(
-  toolbox: string,
+export async function buildLeanModules(
+  modules: SourceModule[],
   leanDir: string,
   options: RunOptions = {},
   lean: RunCommand = { cmd: "lean", args: [] },
-): Promise<ToolboxBuild> {
+): Promise<ModuleBuild> {
   const cwd = lean.cwd ?? options.cwd;
-  const key = Promise.all([
+  const [toolchain, manifest] = await Promise.all([
     readOptional(join(cwd ?? ".", "lean-toolchain")),
     readOptional(join(cwd ?? ".", "lake-manifest.json")),
-  ]).then(([toolchain, manifest]) =>
-    createHash("sha1")
+  ]);
+  const hashes = new Map<string, string>();
+  const dirs: string[] = [];
+
+  for (const module of modules) {
+    // Modules come after what they import, so their dependencies' hashes are known.
+    const deps = importsOf(module.source, "lean")
+      .filter((name) => hashes.has(name))
+      .map((name) => hashes.get(name)!);
+    const hash = createHash("sha1")
       .update(
         JSON.stringify([
-          toolbox,
+          module.name,
+          module.source,
+          deps,
           lean.cmd,
           lean.args,
           cwd,
@@ -381,43 +465,47 @@ export function buildLeanToolbox(
           manifest,
         ]),
       )
-      .digest("hex"),
-  );
+      .digest("hex");
+    hashes.set(module.name, hash);
 
-  return key.then((hash) => {
-    const pending = toolboxBuilds.get(hash);
-    if (pending) {
-      return pending;
+    let build = moduleBuilds.get(hash);
+    if (!build) {
+      build = compileModule(module, join(leanDir, "modules", hash), [...dirs], {
+        ...options,
+        cwd,
+        lean,
+      });
+      moduleBuilds.set(hash, build);
+      // Successes are found on disk next time (which keeps their folder fresh);
+      // failures stay cached unless the build never ran or timed out.
+      const key = hash;
+      build.then(
+        (result) => {
+          if (
+            result.ok ||
+            result.output.timedOut ||
+            result.output.exitCode === null
+          ) {
+            moduleBuilds.delete(key);
+          }
+        },
+        () => moduleBuilds.delete(key),
+      );
     }
-    const build = compileToolbox(toolbox, join(leanDir, "toolbox", hash), {
-      ...options,
-      cwd,
-      lean,
-    });
-    toolboxBuilds.set(hash, build);
-    // Successes are found on disk next time (which keeps their folder fresh);
-    // failures stay cached unless the build never ran or timed out.
-    build.then(
-      (result) => {
-        if (
-          result.ok ||
-          result.output.timedOut ||
-          result.output.exitCode === null
-        ) {
-          toolboxBuilds.delete(hash);
-        }
-      },
-      () => toolboxBuilds.delete(hash),
-    );
-    return build;
-  });
+    const result = await build;
+    if (!result.ok) {
+      return result;
+    }
+    dirs.push(result.dir);
+  }
+  return { ok: true, dirs };
 }
 
-const TOOLBOX_BUILD_TTL = 7 * 24 * 60 * 60 * 1000;
+const MODULE_BUILD_TTL = 7 * 24 * 60 * 60 * 1000;
 
-/** Drops toolbox builds no check has used for a week; each canvas has its own. */
-async function pruneToolboxBuilds(root: string, keep: string) {
-  const cutoff = Date.now() - TOOLBOX_BUILD_TTL;
+/** Drops module builds no check has used for a week. */
+async function pruneModuleBuilds(root: string, keep: string) {
+  const cutoff = Date.now() - MODULE_BUILD_TTL;
   const names = await readdir(root).catch(() => [] as string[]);
 
   await Promise.all(
@@ -434,43 +522,56 @@ async function pruneToolboxBuilds(root: string, keep: string) {
   );
 }
 
-async function compileToolbox(
-  toolbox: string,
+const leanPathWith = (dirs: string[], env?: Record<string, string>) => {
+  const inherited = env?.LEAN_PATH ?? process.env.LEAN_PATH;
+  return [...dirs, ...(inherited ? [inherited] : [])].join(delimiter);
+};
+
+async function compileModule(
+  module: SourceModule,
   dir: string,
+  depDirs: string[],
   { lean, ...options }: RunOptions & { lean: RunCommand },
-): Promise<ToolboxBuild> {
-  if (existsSync(join(dir, "Toolbox.olean"))) {
+): Promise<OneBuild> {
+  if (existsSync(oleanPath(dir, module.name))) {
     await utimes(dir, new Date(), new Date()).catch(() => undefined);
     return { ok: true, dir };
   }
 
   await mkdir(dirname(dir), { recursive: true });
   const tmp = await mkdtemp(`${dir}.tmp-`);
+  const shown = `<module ${module.name}>`;
 
   try {
-    const file = join(tmp, "Toolbox.lean");
-    await writeFile(file, toolbox);
+    const file = `${join(tmp, ...module.name.split("."))}.lean`;
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, module.source);
     const output = await runProcess(
       lean.cmd,
-      [...lean.args, `--root=${tmp}`, "-o", join(tmp, "Toolbox.olean"), file],
-      { timeoutMs: 1200000, ...options },
+      [...lean.args, `--root=${tmp}`, "-o", oleanPath(tmp, module.name), file],
+      {
+        timeoutMs: 1200000,
+        ...options,
+        env: {
+          ...options.env,
+          LEAN_PATH: leanPathWith(depDirs, options.env),
+        },
+      },
     );
-    const text = `${output.stdout}\n${output.stderr}`.replaceAll(
-      file,
-      "<toolbox>",
-    );
+    const text = `${output.stdout}\n${output.stderr}`.replaceAll(file, shown);
     const report = parseLeanOutput(text);
 
     if (
       output.exitCode !== 0 ||
       report.diagnostics.some((d) => d.severity === "error")
     ) {
+      const prefix = `[module ${module.name}`;
       return {
         ok: false,
         output: {
           ...output,
-          stdout: output.stdout.replaceAll(file, "<toolbox>"),
-          stderr: output.stderr.replaceAll(file, "<toolbox>"),
+          stdout: output.stdout.replaceAll(file, shown),
+          stderr: output.stderr.replaceAll(file, shown),
         },
         report: {
           ...report,
@@ -479,17 +580,17 @@ async function compileToolbox(
                 ...d,
                 line: 1,
                 column: 0,
-                message: `[toolbox ${d.line}:${d.column}] ${d.message}`,
+                message: `${prefix} ${d.line}:${d.column}] ${d.message}`,
               }))
             : [
                 {
                   line: 1,
                   column: 0,
                   severity: "error",
-                  message: `[toolbox] ${
+                  message: `${prefix}] ${
                     output.timedOut
                       ? "build timed out"
-                      : output.stderr.replaceAll(file, "<toolbox>").trim() ||
+                      : output.stderr.replaceAll(file, shown).trim() ||
                         `build exited with ${output.exitCode}`
                   }`,
                 },
@@ -500,15 +601,34 @@ async function compileToolbox(
 
     await rename(tmp, dir).catch(async (error) => {
       // Another process finished the same build first; its copy is identical.
-      if (!existsSync(join(dir, "Toolbox.olean"))) {
+      if (!existsSync(oleanPath(dir, module.name))) {
         throw error;
       }
     });
-    await pruneToolboxBuilds(dirname(dir), dir);
+    await pruneModuleBuilds(dirname(dir), dir);
     return { ok: true, dir };
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }
+}
+
+/** The promise's value, or null as soon as the signal aborts. */
+function untilAborted<T>(promise: Promise<T>, signal?: AbortSignal) {
+  if (!signal) {
+    return promise;
+  }
+  if (signal.aborted) {
+    return Promise.resolve(null);
+  }
+
+  return new Promise<T | null>((done, fail) => {
+    const onAbort = () => done(null);
+
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise
+      .then(done, fail)
+      .finally(() => signal.removeEventListener("abort", onAbort));
+  });
 }
 
 const THEOREM = /^\s*(?:theorem|lemma)\s+([^\s:({[]+)/m;
@@ -518,15 +638,57 @@ export async function runLean(
   leanDir: string,
   options: RunOptions = {},
   lean: RunCommand = { cmd: "lean", args: [] },
-  toolbox?: string,
+  modules: SourceModule[] = [],
 ): Promise<{ output: RunOutput; report: LeanReport; found: boolean }> {
   const name = source.match(THEOREM)?.[1];
   let env = options.env;
+  let needed: SourceModule[];
 
-  if (toolbox && importsToolbox(source)) {
-    // The build is shared by every card on the canvas, so stopping one card leaves it running.
-    const { signal: _signal, ...buildOptions } = options;
-    const build = await buildLeanToolbox(toolbox, leanDir, buildOptions, lean);
+  try {
+    needed = moduleClosure(source, "lean", modules);
+  } catch (error) {
+    if (!(error instanceof ModuleCycleError)) {
+      throw error;
+    }
+    const output: RunOutput = {
+      stdout: "",
+      stderr: "",
+      exitCode: null,
+      timedOut: false,
+      durationMs: 0,
+    };
+    return {
+      output,
+      report: {
+        ...parseLeanOutput(""),
+        diagnostics: [
+          { line: 1, column: 0, severity: "error", message: error.message },
+        ],
+      },
+      found: true,
+    };
+  }
+
+  if (needed.length > 0) {
+    // Builds are shared by every card that imports the module, so stopping
+    // one card leaves them running; that card just stops waiting.
+    const { signal, ...buildOptions } = options;
+    const started = Date.now();
+    const build = await untilAborted(
+      buildLeanModules(needed, leanDir, buildOptions, lean),
+      signal,
+    );
+    if (!build) {
+      const output: RunOutput = {
+        stdout: "",
+        stderr: "",
+        exitCode: null,
+        timedOut: false,
+        stopped: true,
+        durationMs: Date.now() - started,
+      };
+      return { output, report: parseLeanOutput(""), found: true };
+    }
     if (!build.ok) {
       const found = !(
         build.output.exitCode === null && build.output.stderr.includes("ENOENT")
@@ -539,11 +701,7 @@ export async function runLean(
         found,
       };
     }
-    const inherited = options.env?.LEAN_PATH ?? process.env.LEAN_PATH;
-    env = {
-      ...options.env,
-      LEAN_PATH: inherited ? `${build.dir}${delimiter}${inherited}` : build.dir,
-    };
+    env = { ...options.env, LEAN_PATH: leanPathWith(build.dirs, options.env) };
   }
 
   const hash = createHash("sha1").update(source).digest("hex");

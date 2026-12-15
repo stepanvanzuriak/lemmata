@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { CardFigure, CardRun } from "shared";
 import { toCanvasNode } from "../../cards/load.js";
+import { OUTPUT_CHARS, runSections } from "../../cards/runOutput.js";
 import { ToolRefusal } from "../../cards/types.js";
 import { figuresDir, RUNNABLE_KINDS, runCardNode } from "../../runCard.js";
 import { cardRef, guardResult, type RegisterTool } from "./shared.js";
@@ -23,6 +24,7 @@ function describeRun(
   run: CardRun | undefined,
   attached: Set<string>,
   notes: string[],
+  more = "",
 ) {
   if (!run) {
     return "No result.";
@@ -40,10 +42,9 @@ function describeRun(
 
   return [
     `Result: ${run.badge} (${run.ok ? "passed" : "not passed"})`,
-    run.output.stdout.trim() && `stdout:\n${run.output.stdout}`,
-    run.output.stderr.trim() && `stderr:\n${run.output.stderr}`,
-    run.diagnostics?.length &&
-      `diagnostics:\n${run.diagnostics.map((d) => `${d.line}:${d.column} ${d.severity}: ${d.message}`).join("\n")}`,
+    ...runSections(run, OUTPUT_CHARS, more).map(
+      ([heading, body]) => `${heading}:\n${body}`,
+    ),
     run.axioms?.length && `axioms: ${run.axioms.join(", ")}`,
     figures.length && `figures:\n${figures.join("\n")}`,
     run.output.stopped
@@ -60,6 +61,7 @@ export async function runResult(
   run: CardRun | undefined,
   dir: string,
   extraNotes: string[] = [],
+  cardId?: string,
 ): Promise<CallToolResult> {
   const images: CallToolResult["content"] = [];
   const attached = new Set<string>();
@@ -89,7 +91,17 @@ export async function runResult(
 
   return {
     content: [
-      { type: "text", text: describeRun(run, attached, notes) },
+      {
+        type: "text",
+        text: describeRun(
+          run,
+          attached,
+          notes,
+          cardId
+            ? `; get_card ${cardId} with field "output" reads all of it`
+            : "",
+        ),
+      },
       ...images,
     ],
   };
@@ -130,6 +142,8 @@ export const registerRunCard: RegisterTool = (
         return runResult(
           (toCanvasNode(updated).payload as { run?: CardRun }).run,
           figuresDir(workspaceDir, card.id),
+          [],
+          card.id,
         );
       }),
   );

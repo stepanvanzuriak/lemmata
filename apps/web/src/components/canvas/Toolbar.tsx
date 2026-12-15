@@ -10,9 +10,16 @@ import {
   LayoutCellsLarge,
   Sticker,
 } from "@gravity-ui/icons";
+import { useLearning } from "../../lib/learning";
 import type { CreatableKind } from "./kinds";
 
-const TOOLS: { kind: CreatableKind; label: string; icon: ReactNode }[] = [
+const TOOLS: {
+  kind: CreatableKind;
+  label: string;
+  icon: ReactNode;
+  /** Only in learning projects. */
+  learning?: boolean;
+}[] = [
   {
     kind: "statement",
     label: "Add statement card",
@@ -39,14 +46,15 @@ const TOOLS: { kind: CreatableKind; label: string; icon: ReactNode }[] = [
     icon: <span className="text-lg">⊢</span>,
   },
   {
-    kind: "toolbox",
-    label: "Add toolbox",
-    icon: <span className="font-mono text-[11px]">py/λ</span>,
-  },
-  {
     kind: "note",
     label: "Add note",
     icon: <Sticker width={18} height={18} aria-hidden="true" />,
+  },
+  {
+    kind: "task",
+    label: "Add task",
+    icon: <span className="text-[17px] font-semibold">T</span>,
+    learning: true,
   },
 ];
 
@@ -91,7 +99,6 @@ export function Toolbar({
   onAddPaper,
   onExport,
   isPending,
-  hasToolbox,
 }: {
   onCreate: (kind: CreatableKind) => void;
   onTidy: VoidFunction;
@@ -101,21 +108,23 @@ export function Toolbar({
   onAddPaper?: VoidFunction;
   onExport?: VoidFunction;
   isPending?: boolean;
-  hasToolbox?: boolean;
 }) {
+  const learning = useLearning();
+  const tools = TOOLS.filter((tool) => !tool.learning || learning);
+
   return (
     <ToolbarRoot
       aria-label="Canvas tools"
       orientation="vertical"
       className="flex flex-col gap-0.5 rounded-[10px] border border-lm-line bg-lm-surface p-1 shadow-[0_2px_8px_rgba(20,22,26,0.06)]"
     >
-      {TOOLS.map(({ kind, label, icon }) => (
+      {tools.map(({ kind, label, icon }) => (
         <Tooltip key={kind} delay={300}>
           <Button
             isIconOnly
             aria-label={label}
             variant="ghost"
-            isDisabled={isPending || (kind === "toolbox" && hasToolbox)}
+            isDisabled={isPending}
             className="size-11 rounded-lg text-lm-ink2"
             onPress={() => onCreate(kind)}
           >
@@ -165,8 +174,8 @@ export function Toolbar({
         <FilePlus width={18} height={18} aria-hidden="true" />
       </ActionButton>
       <ActionButton
-        label="Export to LaTeX"
-        hint="Export the canvas as it is now to a .tex file"
+        label="Export preprint"
+        hint="Export: an agent reads every linked card and writes a full preprint in LaTeX and HTML (/export)"
         isDisabled={!onExport}
         onPress={() => onExport?.()}
       >

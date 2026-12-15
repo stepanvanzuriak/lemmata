@@ -7,6 +7,7 @@ import {
   type Tone,
   type UpdateNodeRequest,
 } from "shared";
+import { useLearning } from "../../lib/learning";
 import { useUpdateNode } from "../../api/canvases";
 import { StatusChip } from "./cards/CardBody";
 import { fieldsOf } from "./kinds";
@@ -80,6 +81,8 @@ export function ProgressPanel({
     (n) => fieldsOf(n).author === "Referee",
   ).length;
   const ready = goal ? goalReady(goal, detail) : null;
+  const learning = useLearning();
+  const tasks = countTones(of("task"), detail);
 
   return (
     <section
@@ -105,7 +108,14 @@ export function ProgressPanel({
       <Row label="Checks">
         {`${checks.ok} passed · ${checks.bad + checks.warn} failed · ${checks.idle} not run`}
       </Row>
-      <Row label="Referee issues">{String(issues)}</Row>
+      {(learning || tasks.ok + tasks.work + tasks.warn + tasks.idle > 0) && (
+        <Row label="Tasks">
+          {`${tasks.ok} accepted · ${tasks.work} in review · ${tasks.idle + tasks.warn} to do`}
+        </Row>
+      )}
+      <Row label={learning ? "Review issues" : "Referee issues"}>
+        {String(issues)}
+      </Row>
 
       {goal && ready && (
         <div className="flex flex-col gap-2 rounded-lg bg-lm-accent-soft p-2.5 text-xs text-lm-accent-ink">

@@ -9,7 +9,7 @@ import { LiteratureCard } from "./LiteratureCard";
 import { MemoryCard } from "./MemoryCard";
 import { NoteCard } from "./NoteCard";
 import { PaperCard } from "./PaperCard";
-import { ToolboxCard } from "./ToolboxCard";
+import { TaskCard } from "./TaskCard";
 
 export { StatusChip } from "./Card";
 
@@ -30,12 +30,12 @@ export function CardBody(props: CardProps) {
       return <NoteCard {...props} />;
     case "memory":
       return <MemoryCard {...props} />;
-    case "toolbox":
-      return <ToolboxCard {...props} />;
     case "canvas":
       return <CanvasLinkCard {...props} />;
     case "arxiv":
       return <PaperCard {...props} />;
+    case "task":
+      return <TaskCard {...props} />;
     default:
       return <DefaultCard {...props} />;
   }

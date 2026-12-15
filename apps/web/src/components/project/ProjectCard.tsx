@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "react-router";
-import { Card, Typography } from "@heroui/react";
+import { Card, Chip, Typography } from "@heroui/react";
 import { formatDistanceToNow, parseISO } from "date-fns";
 import type { Project } from "shared";
 import { paths } from "../../lib/paths";
@@ -14,7 +14,14 @@ export function ProjectCard({ project }: { project: Project }) {
     <Card
       className="w-full cursor-pointer gap-3 rounded-xl border border-lm-line px-5 py-4.5 shadow-none hover:border-lm-accent"
       onClick={(event) => {
-        if (!(event.target as HTMLElement).closest("button, a, [role=menu]")) {
+        const target = event.target as HTMLElement;
+
+        // Dialogs from the menu render in a portal, yet React still bubbles
+        // their clicks here: only clicks on the card itself open the project.
+        if (
+          event.currentTarget.contains(target) &&
+          !target.closest("button, a, [role=menu]")
+        ) {
           open();
         }
       }}
@@ -29,6 +36,11 @@ export function ProjectCard({ project }: { project: Project }) {
               <Markdown inline>{project.title}</Markdown>
             </Link>
           </Card.Title>
+          {project.mode === "learning" && (
+            <Chip size="sm" variant="soft" color="accent">
+              Learning
+            </Chip>
+          )}
           {project.dir && (
             <Typography type="body-xs" className="font-mono text-lm-muted">
               {project.dir}

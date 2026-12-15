@@ -201,10 +201,12 @@ export function useCanvases(projectId: string) {
   });
 }
 
+/** An empty id (say, a canvas with no parent) skips the request. */
 export function useCanvas(id: string) {
   return useQuery({
     queryKey: canvasKey(id),
     queryFn: () => getCanvas(id),
+    enabled: Boolean(id),
   });
 }
 

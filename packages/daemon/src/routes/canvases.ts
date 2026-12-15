@@ -9,7 +9,7 @@ import {
   GoalNodeError,
   BranchError,
   branchCanvas,
-  UniqueToolboxError,
+  ModuleNameError,
   NotFoundError,
   addEdge,
   addNode,
@@ -43,8 +43,8 @@ const NODE_KINDS = [
   "literature",
   "python",
   "lean",
-  "toolbox",
   "canvas",
+  "task",
 ] as const satisfies readonly NodeKind[];
 
 const payload = z.record(z.string(), z.unknown());
@@ -171,7 +171,7 @@ export function canvasRoutes(
 
         return c.json(toNode(node), 201);
       } catch (error) {
-        if (error instanceof UniqueToolboxError) {
+        if (error instanceof ModuleNameError) {
           return c.json({ error: error.message }, 409);
         }
         throw error;
@@ -299,7 +299,15 @@ export function canvasRoutes(
       },
     )
     .patch("/nodes/:id", validate("json", payload), async (c) => {
-      const node = await updateNode(db, c.req.param("id"), c.req.valid("json"));
+      let node;
+      try {
+        node = await updateNode(db, c.req.param("id"), c.req.valid("json"));
+      } catch (error) {
+        if (error instanceof ModuleNameError) {
+          return c.json({ error: error.message }, 409);
+        }
+        throw error;
+      }
 
       if (!node) {
         return c.json({ error: "node not found" }, 404);

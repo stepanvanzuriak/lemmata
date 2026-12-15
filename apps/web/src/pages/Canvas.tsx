@@ -1,8 +1,13 @@
 import "@xyflow/react/dist/style.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { CRUMB_SLOT_ID } from "../components/common/NavBar";
-import { Link, Navigate, useLocation, useParams } from "react-router";
+import {
+  Link,
+  Navigate,
+  useLocation,
+  useOutletContext,
+  useParams,
+} from "react-router";
 import {
   Background,
   BackgroundVariant,
@@ -29,6 +34,8 @@ import {
 import { useGetAllProjects } from "../api/projects";
 import { AddPaperDialog } from "../components/canvas/AddPaperDialog";
 import { CardViewer } from "../components/canvas/CardViewer";
+import { LearningProvider } from "../components/canvas/LearningProvider";
+import { useLearning } from "../lib/learning";
 import { LocalMiniMap } from "../components/canvas/LocalMiniMap";
 import { collapseCards } from "../components/canvas/collapse";
 import { CardNode } from "../components/canvas/cards/CardNode";
@@ -46,14 +53,13 @@ import { ChatPanel } from "../components/chat/ChatPanel";
 import { Empty, ErrorNote, Loading } from "../components/common/State";
 import { useCurrentProjectId, useTheme } from "../lib/hooks";
 import { useChatStore } from "../stores/chat";
-import { downloadLatex } from "../lib/latex";
 import { cardSize, tidyLayout } from "../lib/layout";
 import { paths } from "../lib/paths";
 
 const nodeTypes = { card: CardNode };
 const edgeTypes = { kind: KindEdge };
 
-function nextLabel(labels: (string | undefined)[], prefix: "H" | "A") {
+function nextLabel(labels: (string | undefined)[], prefix: "H" | "A" | "T") {
   const pattern = new RegExp(`^${prefix}(\\d+)$`);
   const numbers = labels.map((label) => Number(label?.match(pattern)?.[1]));
   return `${prefix}${Math.max(0, ...numbers.filter(Number.isFinite)) + 1}`;
@@ -80,17 +86,16 @@ function newPayload(
       return { title: "Python check", source: "" };
     case "lean":
       return { title: "Lean check", source: "" };
-    case "toolbox":
-      return {
-        title: "Toolbox",
-        text: "Reusable Python and Lean snippets",
-        python: "",
-        lean: "",
-      };
     case "note":
       return { title: "Note" };
     case "statement":
       return { title: "New statement" };
+    case "task":
+      return {
+        title: "New task",
+        label: nextLabel(labels, "T"),
+        status: "todo",
+      };
   }
 }
 
@@ -160,10 +165,7 @@ function CanvasEditor({ canvasId }: { canvasId: string }) {
   const [selectedId, setSelectedId] = useState<string | null>(
     (useLocation().state as { focusId?: string } | null)?.focusId ?? null,
   );
-  const [crumbSlot, setCrumbSlot] = useState<HTMLElement | null>(null);
-  useEffect(() => {
-    setCrumbSlot(document.getElementById(CRUMB_SLOT_ID));
-  }, []);
+  const crumbSlot = useOutletContext<HTMLDivElement | null>();
   const [pending, setPending] = useState<Connection | null>(null);
   const [addingPaper, setAddingPaper] = useState(false);
   const collapsedIds = useMemo(
@@ -202,6 +204,7 @@ function CanvasEditor({ canvasId }: { canvasId: string }) {
   const deleteEdge = useDeleteEdge(canvasId);
   const savePositions = useSaveNodePositions(canvasId);
   const send = (text: string) => useChatStore.getState().send?.(text);
+  const learning = useLearning();
   const showArchived = useChatStore((state) => state.showArchived);
   const setFocus = useChatStore((state) => state.setFocus);
 
@@ -428,10 +431,7 @@ function CanvasEditor({ canvasId }: { canvasId: string }) {
           proOptions={{ hideAttribution: true }}
         >
           {crumbSlot &&
-            createPortal(
-              <CanvasCrumb canvas={detail.canvas} />,
-              crumbSlot,
-            )}
+            createPortal(<CanvasCrumb canvas={detail.canvas} />, crumbSlot)}
           <Background variant={BackgroundVariant.Dots} gap={20} size={1.5} />
           <Controls showInteractive={false} />
           <LocalMiniMap selectedId={selectedId} />
@@ -447,13 +447,14 @@ function CanvasEditor({ canvasId }: { canvasId: string }) {
               onTidy={tidy}
               onCleanup={() => send("/tidy")}
               onReset={() => send("/reset")}
-              onLiterature={() =>
-                send(`/literature ${literatureRef(selected)}`)
+              onLiterature={
+                learning
+                  ? undefined
+                  : () => send(`/literature ${literatureRef(selected)}`)
               }
               onAddPaper={() => setAddingPaper(true)}
-              onExport={() => downloadLatex(visibleDetail)}
+              onExport={() => send("/export")}
               isPending={addNode.isPending}
-              hasToolbox={detail.nodes.some((node) => node.kind === "toolbox")}
             />
           </Panel>
           {pending && (
@@ -509,7 +510,9 @@ export function CanvasPage() {
 
   return (
     <ReactFlowProvider>
-      <CanvasEditor key={id} canvasId={id!} />
+      <LearningProvider canvasId={id!}>
+        <CanvasEditor key={id} canvasId={id!} />
+      </LearningProvider>
     </ReactFlowProvider>
   );
 }

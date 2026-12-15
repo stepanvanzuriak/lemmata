@@ -13,7 +13,6 @@ function baseColor({ data }: CardFlowNode) {
   switch (data.node.kind) {
     case "note":
       return "var(--color-lm-note)";
-    case "toolbox":
     case "python":
       return "var(--color-lm-teal-soft)";
     case "goal":

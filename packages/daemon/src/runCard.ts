@@ -2,13 +2,19 @@ import { mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
   isoNow,
+  listModules,
   parsePayload,
   updateNode,
   type CanvasNode,
   type Db,
 } from "core";
 import type { CardFigure, CardRun, RunOutput, Toolchain } from "shared";
-import { runLean, runPython, type LeanReport } from "./exec.js";
+import {
+  runLean,
+  runPython,
+  type LeanReport,
+  type SourceModule,
+} from "./exec.js";
 import { leanCommand, pythonCommand } from "./toolchain.js";
 
 export const RUNNABLE_KINDS = new Set(["python", "lean"]);
@@ -129,7 +135,7 @@ async function runPythonCard(
   cwd: string,
   nodeId: string,
   { toolchain, isolated, workspaceDir, signal }: RunCardOptions,
-  toolbox?: string,
+  modules: SourceModule[],
 ): Promise<CardRun> {
   const outDir = figuresDir(workspaceDir, nodeId);
 
@@ -140,7 +146,7 @@ async function runPythonCard(
     source,
     pythonCommand(await toolchain),
     { cwd, isolated, outDir, signal },
-    toolbox,
+    modules,
   );
   const figures = await readFigures(outDir);
 
@@ -157,14 +163,14 @@ async function runLeanCard(
   source: string,
   cwd: string,
   { workspaceDir, isolated, signal }: RunCardOptions,
-  toolbox?: string,
+  modules: SourceModule[],
 ): Promise<CardRun> {
   const { output, report, found } = await runLean(
     source,
     join(workspaceDir, ".lemmata", "lean"),
     { cwd, isolated, signal },
     leanCommand(),
-    toolbox,
+    modules,
   );
   const ok =
     found &&
@@ -186,21 +192,30 @@ async function runLeanCard(
 
 export type RunnableKind = "python" | "lean";
 
-export async function canvasToolbox(
+/** The project's module cards of this language, with `drafts` in place of (or added to) the saved ones. */
+export async function projectModules(
   db: Db,
   canvasId: string,
   kind: RunnableKind,
-) {
-  const card = await db.query.canvasNode.findFirst({
-    where: { canvasId, kind: "toolbox" },
-  });
-  return card ? String(parsePayload(card.payload)[kind] ?? "") : "";
+  drafts: SourceModule[] = [],
+): Promise<SourceModule[]> {
+  const canvas = await db.query.canvas.findFirst({ where: { id: canvasId } });
+  const saved = canvas ? await listModules(db, canvas.projectId, kind) : [];
+  const drafted = new Set(drafts.map((d) => d.name));
+
+  return [
+    ...saved
+      .filter((m) => !drafted.has(m.name))
+      .map(({ name, source }) => ({ name, source })),
+    ...drafts,
+  ];
 }
 
 /**
- * Runs source the way a card on the canvas runs: project dir as cwd, the
- * canvas toolbox (or `toolbox` when given) importable. Nothing is saved;
- * python figures land in `figuresDir(workspaceDir, figuresKey)`.
+ * Runs source the way a card on the canvas runs: project dir as cwd, and every
+ * module card of the project importable by its module name (`drafts` replace
+ * saved modules of the same name). Nothing is saved; python figures land in
+ * `figuresDir(workspaceDir, figuresKey)`.
  */
 export async function runSource(
   db: Db,
@@ -209,17 +224,21 @@ export async function runSource(
     kind: RunnableKind;
     source: string;
     figuresKey: string;
-    toolbox?: string;
+    drafts?: SourceModule[];
   },
   options: RunCardOptions,
 ): Promise<CardRun> {
   const cwd = await projectDir(db, input.canvasId, options.workspaceDir);
-  const toolbox =
-    input.toolbox ?? (await canvasToolbox(db, input.canvasId, input.kind));
+  const modules = await projectModules(
+    db,
+    input.canvasId,
+    input.kind,
+    input.drafts,
+  );
 
   return input.kind === "python"
-    ? runPythonCard(input.source, cwd, input.figuresKey, options, toolbox)
-    : runLeanCard(input.source, cwd, options, toolbox);
+    ? runPythonCard(input.source, cwd, input.figuresKey, options, modules)
+    : runLeanCard(input.source, cwd, options, modules);
 }
 
 async function runCardNodeNow(

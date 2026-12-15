@@ -24,6 +24,10 @@ export async function testApp(
       python: "Python 3.12.4",
       lean: null,
     }),
+    mathlib: {
+      status: () => ({ state: "missing", error: null }),
+      install: async () => {},
+    },
     staticDir,
     adapter,
     arxiv,

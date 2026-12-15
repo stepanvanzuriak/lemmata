@@ -5,7 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import {
-  importsToolbox,
+  importsOf,
+  ModuleCycleError,
+  moduleClosure,
   MAX_OUTPUT,
   parseLeanOutput,
   runLean,
@@ -285,71 +287,150 @@ it.skipIf(!hasMatplotlib)("draws a real 3D surface", async () => {
   expect(readFileSync(join(outDir, "fig-1.png")).length).toBeGreaterThan(0);
 });
 
-it("lets a python card import the toolbox module", async () => {
+it("lets a python card import module cards, and modules import each other", async () => {
   const out = await runPython(
-    "import toolbox\nprint(toolbox.double(21))",
+    "import grid_tools as g\nprint(g.quad(5))",
     python,
     { isolated: true },
-    "def double(x):\n    return 2 * x\n",
+    [
+      {
+        name: "grid_tools",
+        source:
+          "from arith import double\ndef quad(x):\n    return double(double(x))\n",
+      },
+      { name: "arith", source: "def double(x):\n    return 2 * x\n" },
+      { name: "unused", source: "raise SystemExit('should not be imported')" },
+    ],
   );
 
-  expect(out.stdout.trim()).toBe("42");
+  expect(out.stdout.trim()).toBe("20");
 });
 
-it("only builds the lean toolbox for cards that import it", () => {
-  expect(importsToolbox("import Toolbox\ntheorem t : True := trivial")).toBe(
-    true,
+it("finds the modules a card needs, dependencies first", () => {
+  const modules = [
+    { name: "Grid.Bounds", source: "import Grid.Basic\nimport Mathlib" },
+    { name: "Grid.Basic", source: "def x := 1" },
+    { name: "Other", source: "" },
+  ];
+
+  expect(importsOf("import Mathlib.Tactic import Grid.Bounds", "lean")).toEqual(
+    ["Mathlib.Tactic", "Grid.Bounds"],
   );
-  expect(importsToolbox("import Mathlib.Tactic import Toolbox")).toBe(true);
-  expect(importsToolbox("import ToolboxExtra\ndef x := 1")).toBe(false);
-  expect(importsToolbox("theorem a : True := trivial")).toBe(false);
+  expect(
+    importsOf(
+      "import numpy as np, grid_tools\nfrom arith.sub import y\n  import os\nfrom . import z",
+      "python",
+    ),
+  ).toEqual(["numpy", "grid_tools", "os", "arith"]);
+  expect(
+    moduleClosure("import Grid.Bounds", "lean", modules).map((m) => m.name),
+  ).toEqual(["Grid.Basic", "Grid.Bounds"]);
+  expect(moduleClosure("import GridExtra", "lean", modules)).toEqual([]);
+  expect(() =>
+    moduleClosure("import A", "lean", [
+      { name: "A", source: "import B" },
+      { name: "B", source: "import A" },
+    ]),
+  ).toThrow(ModuleCycleError);
+  // Python resolves its own cycles at import time.
+  expect(
+    moduleClosure("import a", "python", [
+      { name: "a", source: "import b" },
+      { name: "b", source: "import a" },
+    ]).map((m) => m.name),
+  ).toEqual(["b", "a"]);
+});
+
+it("reports a lean import cycle without running anything", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "lemmata-lean-"));
+  const { report } = await runLean(
+    "import A\ntheorem t : True := trivial",
+    dir,
+    {},
+    { cmd: "false", args: [] },
+    [
+      { name: "A", source: "import B" },
+      { name: "B", source: "import A" },
+    ],
+  );
+
+  expect(report.diagnostics[0]!.message).toMatch(/cycle: A → B → A/);
 });
 
 it.skipIf(!hasLean)(
-  "imports a compiled lean toolbox and builds it once",
+  "imports compiled lean modules, through other modules, and builds each once",
   async () => {
     const dir = await mkdtemp(join(tmpdir(), "lemmata-lean-"));
-    const toolbox =
-      "def double (n : Nat) := 2 * n\ntheorem dbl : double 1 = 2 := rfl\ntheorem bad : double 2 = 4 := sorry";
+    const modules = [
+      {
+        name: "Arith.Double",
+        source: "def double (n : Nat) := 2 * n",
+      },
+      {
+        name: "Lemmas",
+        source:
+          "import Arith.Double\ntheorem dbl : double 1 = 2 := rfl\ntheorem bad : double 2 = 4 := sorry",
+      },
+    ];
     const first = await runLean(
-      "import Toolbox\n\ntheorem t : double 1 = 2 := dbl",
+      "import Lemmas\n\ntheorem t : double 1 = 2 := dbl",
       dir,
       {},
       undefined,
-      toolbox,
+      modules,
     );
-    const builds = await readdir(join(dir, "toolbox"));
+    const builds = await readdir(join(dir, "modules"));
     const second = await runLean(
-      "import Toolbox\n\ntheorem u : double 2 = 4 := bad",
+      "import Lemmas\n\ntheorem u : double 2 = 4 := bad",
       dir,
       {},
       undefined,
-      toolbox,
+      modules,
     );
 
     expect(first.output.exitCode).toBe(0);
     expect(first.report.hasSorry).toBe(false);
-    expect(builds).toHaveLength(1);
-    expect(await readdir(join(dir, "toolbox"))).toEqual(builds);
+    expect(builds).toHaveLength(2);
+    expect(await readdir(join(dir, "modules"))).toEqual(builds);
     expect(second.report.hasSorry).toBe(true);
   },
   120_000,
 );
 
 it.skipIf(!hasLean)(
-  "reports a broken lean toolbox without checking the card",
+  "reports a broken lean module without checking the card",
   async () => {
     const dir = await mkdtemp(join(tmpdir(), "lemmata-lean-"));
     const { report } = await runLean(
-      "import Toolbox\n\ntheorem t : True := trivial",
+      "import Broken\n\ntheorem t : True := trivial",
       dir,
       {},
       undefined,
-      'def x : Nat := "no"',
+      [{ name: "Broken", source: 'def x : Nat := "no"' }],
     );
 
     expect(report.diagnostics[0]).toMatchObject({ line: 1, severity: "error" });
-    expect(report.diagnostics[0]!.message).toMatch(/^\[toolbox 1:\d+\] /);
+    expect(report.diagnostics[0]!.message).toMatch(/^\[module Broken 1:\d+\] /);
   },
   60_000,
 );
+
+it("stops a lean card that is waiting on a module build", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "lemmata-lean-"));
+  // Stands in for a slow module build; extra arguments go to sh unused.
+  const slowLean = { cmd: "sh", args: ["-c", "sleep 3", "lean"] };
+  const controller = new AbortController();
+  const started = Date.now();
+
+  setTimeout(() => controller.abort(), 100);
+  const { output } = await runLean(
+    "import StopTest\ntheorem t : True := trivial",
+    dir,
+    { signal: controller.signal },
+    slowLean,
+    [{ name: "StopTest", source: "def stopTest := 1" }],
+  );
+
+  expect(output.stopped).toBe(true);
+  expect(Date.now() - started).toBeLessThan(2000);
+});

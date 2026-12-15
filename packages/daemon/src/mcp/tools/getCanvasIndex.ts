@@ -14,7 +14,6 @@ const kinds = [
   "literature",
   "python",
   "lean",
-  "toolbox",
 ] as const;
 
 export const registerGetCanvasIndex: RegisterTool = (server, { detail }) => {
@@ -30,7 +29,6 @@ export const registerGetCanvasIndex: RegisterTool = (server, { detail }) => {
           .describe("Card type to list; omit for all types"),
         includeArchived: z.boolean().default(false),
       },
-      annotations: { readOnlyHint: true },
     },
     ({ kind, includeArchived }) =>
       guard(async () => {

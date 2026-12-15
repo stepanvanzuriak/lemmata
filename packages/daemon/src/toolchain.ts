@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { Toolchain } from "shared";
+import type { MathlibStatus, Toolchain } from "shared";
 import type { RunCommand } from "./exec.js";
 
 function version(
@@ -96,33 +96,76 @@ function run(cmd: string, args: string[], cwd: string) {
       cmd,
       args,
       { cwd, timeout: 30 * 60_000, maxBuffer: 64 * 1024 * 1024 },
-      (error) => (error ? fail(error) : done()),
+      (error, _stdout, stderr) => {
+        if (!error) {
+          return done();
+        }
+        const detail = `${stderr}`.trim().split("\n").slice(-5).join("\n");
+
+        fail(
+          new Error(
+            `${cmd} ${args.join(" ")} failed${detail ? `:\n${detail}` : ""}`,
+          ),
+        );
+      },
     );
   });
 }
 
-export async function warmLean(toolchain: Toolchain) {
-  if (!toolchain.lean || mathlibInstalled()) {
-    return;
+let installing: Promise<void> | null = null;
+let lastError: string | null = null;
+
+/** Where the Mathlib setup for Lean checks stands, for the setup screens. */
+export function mathlibStatus(): MathlibStatus {
+  if (mathlibInstalled()) {
+    return { state: "ready", error: null };
+  }
+  if (installing) {
+    return { state: "installing", error: null };
   }
 
-  try {
-    await mkdir(cacheRoot(), { recursive: true });
-    if (!existsSync(join(mathlibDir(), "lakefile.toml"))) {
-      await run(
-        "lake",
-        [
-          "+leanprover-community/mathlib4:lean-toolchain",
-          "new",
-          "checks",
-          "math",
-        ],
-        cacheRoot(),
-      );
-    }
-    await run("lake", ["exe", "cache", "get"], mathlibDir());
-    await writeFile(mathlibReady(), "");
-  } catch {
-    // Lean cards keep running with core Lean; the next start tries again.
+  return lastError
+    ? { state: "failed", error: lastError }
+    : { state: "missing", error: null };
+}
+
+async function installMathlib() {
+  await mkdir(cacheRoot(), { recursive: true });
+  if (!existsSync(join(mathlibDir(), "lakefile.toml"))) {
+    await run(
+      "lake",
+      [
+        "+leanprover-community/mathlib4:lean-toolchain",
+        "new",
+        "checks",
+        "math",
+      ],
+      cacheRoot(),
+    );
   }
+  await run("lake", ["exe", "cache", "get"], mathlibDir());
+  await writeFile(mathlibReady(), "");
+}
+
+/**
+ * Sets up a Mathlib project for Lean checks in the background; a second call
+ * while one runs joins it. Lean cards keep running with core Lean until then.
+ */
+export function warmLean(toolchain: Toolchain) {
+  if (!toolchain.lean || mathlibInstalled()) {
+    return Promise.resolve();
+  }
+
+  installing ??= installMathlib()
+    .then(() => {
+      lastError = null;
+    })
+    .catch((error: unknown) => {
+      lastError = error instanceof Error ? error.message : String(error);
+    })
+    .finally(() => {
+      installing = null;
+    });
+
+  return installing;
 }

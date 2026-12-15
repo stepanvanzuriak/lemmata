@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { WorkspaceInfo } from "shared";
 import { api } from "./http";
 
@@ -16,5 +16,14 @@ export function useWorkspace() {
     queryFn: getWorkspace,
     refetchInterval: 10_000,
     retry: false,
+  });
+}
+
+export function useInstallMathlib() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async () => (await api.post("/workspace/mathlib")).data,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: workspaceKey }),
   });
 }

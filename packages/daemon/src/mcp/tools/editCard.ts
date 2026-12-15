@@ -3,14 +3,7 @@ import { updateCard } from "../../cards/apply.js";
 import { fieldsOf, ToolRefusal } from "../../cards/types.js";
 import { cardRef, guard, type RegisterTool } from "./shared.js";
 
-const EDITABLE = [
-  "title",
-  "text",
-  "markdown",
-  "source",
-  "python",
-  "lean",
-] as const;
+const EDITABLE = ["title", "text", "markdown", "source"] as const;
 
 function countOccurrences(haystack: string, needle: string) {
   let count = 0;
@@ -34,9 +27,7 @@ export const registerEditCard: RegisterTool = (server, { db, run, find }) => {
         id: cardRef,
         field: z
           .enum(EDITABLE)
-          .describe(
-            "markdown for the body, source for python/lean card code, python/lean for toolbox snippets",
-          ),
+          .describe("markdown for the body, source for python/lean card code"),
         old_string: z.string().min(1),
         new_string: z.string(),
         replace_all: z
