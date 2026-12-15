@@ -7,7 +7,9 @@ import {
   EDGE_KINDS,
   NODE_CREATORS,
   GoalNodeError,
-  UniqueToolboxError,
+  BranchError,
+  branchCanvas,
+  ModuleNameError,
   NotFoundError,
   addEdge,
   addNode,
@@ -25,6 +27,7 @@ import {
 import type { CanvasDetail, CanvasNode, NodeKind, Toolchain } from "shared";
 import { ArxivError, type ArxivClient } from "../arxiv/arxiv.js";
 import { fetchPaperSource, addPaper } from "../cards/paper.js";
+import { markStepDone } from "../cards/progress.js";
 import { ToolRefusal, type RunContext } from "../cards/types.js";
 import { validate } from "../validate.js";
 import { figuresDir, RUNNABLE_KINDS, runCardNode } from "../runCard.js";
@@ -40,7 +43,8 @@ const NODE_KINDS = [
   "literature",
   "python",
   "lean",
-  "toolbox",
+  "canvas",
+  "task",
 ] as const satisfies readonly NodeKind[];
 
 const payload = z.record(z.string(), z.unknown());
@@ -167,7 +171,7 @@ export function canvasRoutes(
 
         return c.json(toNode(node), 201);
       } catch (error) {
-        if (error instanceof UniqueToolboxError) {
+        if (error instanceof ModuleNameError) {
           return c.json({ error: error.message }, 409);
         }
         throw error;
@@ -269,14 +273,62 @@ export function canvasRoutes(
         return c.json(toNode(node), 200);
       },
     )
+    .post(
+      "/nodes/:id/progress/done",
+      validate(
+        "json",
+        z.object({
+          step: z.string().trim().min(1).max(600),
+          done: z.boolean(),
+        }),
+      ),
+      async (c) => {
+        const { step, done } = c.req.valid("json");
+        try {
+          const node = await markStepDone(db, c.req.param("id"), step, done);
+          if (!node) {
+            return c.json({ error: "node not found" }, 404);
+          }
+          return c.json(node, 200);
+        } catch (error) {
+          if (error instanceof ToolRefusal) {
+            return c.json({ error: error.message }, 400);
+          }
+          throw error;
+        }
+      },
+    )
     .patch("/nodes/:id", validate("json", payload), async (c) => {
-      const node = await updateNode(db, c.req.param("id"), c.req.valid("json"));
+      let node;
+      try {
+        node = await updateNode(db, c.req.param("id"), c.req.valid("json"));
+      } catch (error) {
+        if (error instanceof ModuleNameError) {
+          return c.json({ error: error.message }, 409);
+        }
+        throw error;
+      }
 
       if (!node) {
         return c.json({ error: "node not found" }, 404);
       }
 
       return c.json(toNode(node), 200);
+    })
+    .post("/nodes/:id/branch", async (c) => {
+      try {
+        const { canvas, moved } = await branchCanvas(db, c.req.param("id"));
+
+        return c.json({ canvas, moved }, 201);
+      } catch (error) {
+        if (error instanceof NotFoundError) {
+          return c.json({ error: "node not found" }, 404);
+        }
+        if (error instanceof BranchError) {
+          return c.json({ error: error.message }, 400);
+        }
+        throw error;
+      }
     })
     .post("/nodes/:id/run", async (c) => {
       const node = await db.query.canvasNode.findFirst({

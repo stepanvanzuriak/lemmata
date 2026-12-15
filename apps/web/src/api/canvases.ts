@@ -68,6 +68,23 @@ export async function updateNode({
   return data;
 }
 
+export async function markStepDone({
+  id,
+  step,
+  done,
+}: {
+  id: string;
+  step: string;
+  done: boolean;
+}) {
+  const { data } = await api.post<CanvasNode>(`/nodes/${id}/progress/done`, {
+    step,
+    done,
+  });
+
+  return data;
+}
+
 export async function saveNodePositions({
   canvasId,
   nodes,
@@ -88,6 +105,14 @@ export async function setNodeCollapsed({
   const { data } = await api.patch<CanvasNode>(`/nodes/${id}/collapsed`, {
     collapsed,
   });
+  return data;
+}
+
+export async function branchNode(id: string) {
+  const { data } = await api.post<{ canvas: Canvas; moved: string[] }>(
+    `/nodes/${id}/branch`,
+  );
+
   return data;
 }
 
@@ -176,10 +201,12 @@ export function useCanvases(projectId: string) {
   });
 }
 
+/** An empty id (say, a canvas with no parent) skips the request. */
 export function useCanvas(id: string) {
   return useQuery({
     queryKey: canvasKey(id),
     queryFn: () => getCanvas(id),
+    enabled: Boolean(id),
   });
 }
 
@@ -214,6 +241,10 @@ export function useAddNode(canvasId: string) {
 
 export function useUpdateNode(canvasId: string) {
   return useCanvasMutation(canvasId, updateNode);
+}
+
+export function useMarkStepDone(canvasId: string) {
+  return useCanvasMutation(canvasId, markStepDone);
 }
 
 export function useSaveNodePositions(canvasId: string) {
@@ -310,4 +341,19 @@ export function useRestoreNodes(canvasId: string) {
     (filter: { ids?: string[]; by?: string } = {}) =>
       restoreNodes({ canvasId, ...filter }),
   );
+}
+
+export function useBranchNode(canvasId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: branchNode,
+    onSuccess: ({ canvas }) =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: canvasKey(canvasId) }),
+        queryClient.invalidateQueries({
+          queryKey: canvasesKey(canvas.projectId),
+        }),
+      ]),
+  });
 }

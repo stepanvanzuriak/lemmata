@@ -1,5 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { CreateProjectInput, Project, UpdateProjectInput } from "shared";
+import {
+  projectExportFileName,
+  type CreateProjectInput,
+  type Project,
+  type UpdateProjectInput,
+} from "shared";
 import { api } from "./http";
 
 export async function createProject(input: CreateProjectInput) {
@@ -28,6 +33,39 @@ export async function updateProject({
   input: UpdateProjectInput;
 }) {
   const { data } = await api.patch<Project>(`/projects/${id}`, input);
+
+  return data;
+}
+
+/** Downloads the project as a `<title>.lemmata` zip archive. */
+export async function exportProject(project: Project) {
+  const { data } = await api.get<Blob>(`/projects/${project.id}/export`, {
+    responseType: "blob",
+  });
+  const url = URL.createObjectURL(data);
+  const link = Object.assign(document.createElement("a"), {
+    href: url,
+    download: projectExportFileName(project.title),
+  });
+
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+/** Creates a project from a `.lemmata` file in a new folder `name` under `parent`. */
+export async function importProject({
+  file,
+  parent,
+  name,
+}: {
+  file: File;
+  parent: string;
+  name: string;
+}) {
+  const { data } = await api.post<Project>("/projects/import", file, {
+    params: { parent, name },
+    headers: { "content-type": "application/octet-stream" },
+  });
 
   return data;
 }
@@ -64,6 +102,19 @@ export function useUpdateProject() {
 
   return useMutation({
     mutationFn: updateProject,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: projectsKey }),
+  });
+}
+
+export function useExportProject() {
+  return useMutation({ mutationFn: exportProject });
+}
+
+export function useImportProject() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: importProject,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: projectsKey }),
   });
 }

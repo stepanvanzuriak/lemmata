@@ -14,5 +14,16 @@ it("reports the workspace, address and toolchain", async () => {
       python: "Python 3.12.4",
       lean: null,
     },
+    mathlib: { state: "missing", error: null },
   });
+});
+
+it("refuses to set up Mathlib without Lean", async () => {
+  const app = await testApp();
+  const res = await app.request("/api/workspace/mathlib", {
+    method: "POST",
+    headers: authed(),
+  });
+
+  expect(res.status).toBe(409);
 });

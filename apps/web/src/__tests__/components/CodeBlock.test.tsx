@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { CodeSection } from "../../components/common/CodeBlock";
 
-it("keeps toolbox code collapsed until expanded and highlights Lean", () => {
+it("keeps code collapsed until expanded and highlights Lean", () => {
   const { container } = render(
     <CodeSection language="lean" source="theorem test : True := by trivial" />,
   );

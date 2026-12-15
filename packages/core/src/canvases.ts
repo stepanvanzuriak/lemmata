@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { Db } from "./db/index.js";
 import {
   canvas,
@@ -12,6 +12,7 @@ import {
   type CreateCanvasNodeInput,
 } from "./db/schema.js";
 import { isoNow } from "./ids.js";
+import { assertModuleName } from "./modules.js";
 
 export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 export type Executor = Db | Tx;
@@ -43,10 +44,10 @@ export class GoalNodeError extends Error {
   }
 }
 
-export class UniqueToolboxError extends Error {
-  constructor(public readonly canvasId: string) {
-    super("This canvas already has a toolbox card");
-    this.name = "UniqueToolboxError";
+export class BranchError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "BranchError";
   }
 }
 
@@ -145,21 +146,11 @@ export function createCanvas(
 export async function addNode(db: Db, input: NodeInput): Promise<CanvasNode> {
   const now = isoNow();
   return db.transaction(async (tx) => {
-    if (input.kind === "toolbox") {
-      const existing = await tx
-        .select({ id: canvasNode.id })
-        .from(canvasNode)
-        .where(
-          and(
-            eq(canvasNode.canvasId, input.canvasId),
-            eq(canvasNode.kind, "toolbox"),
-          ),
-        )
-        .limit(1);
-      if (existing.length) {
-        throw new UniqueToolboxError(input.canvasId);
-      }
-    }
+    await assertModuleName(tx, {
+      canvasId: input.canvasId,
+      kind: input.kind,
+      name: input.payload?.module,
+    });
     const [row] = await tx
       .insert(canvasNode)
       .values({
@@ -199,6 +190,18 @@ export async function updateNode(
 
     const previous = parsePayload(current.payload);
     const payload = { ...previous, ...patch };
+
+    if ("module" in patch && patch.module !== previous.module) {
+      await assertModuleName(tx, {
+        canvasId: current.canvasId,
+        kind: current.kind,
+        name: patch.module,
+        nodeId: id,
+      });
+      if (!patch.module) {
+        delete payload.module;
+      }
+    }
 
     if ("source" in patch && patch.source !== previous.source) {
       delete payload.run;
@@ -322,4 +325,135 @@ export async function deleteEdge(
     await touchCanvas(db, row.canvasId, isoNow());
   }
   return row;
+}
+
+/** Claims that make sense as a canvas goal; keep in step with BRANCHABLE_KINDS in shared. */
+const BRANCHABLE = new Set(["hypothesis", "attack", "statement", "note"]);
+
+/**
+ * Split a card and everything below it (following edges from source to target)
+ * into a new canvas linked back to this one. The cards and the edges between
+ * them move, and a link card takes the card's place here; edges into or out of the card itself move to the link, and other edges that crossed the split are dropped. Module cards
+ * are importable project-wide, so moving one does not break its importers. The moved card becomes the new
+ * canvas's goal.
+ */
+export function branchCanvas(
+  db: Db,
+  nodeId: string,
+): Promise<{ canvas: Canvas; moved: string[]; link: string }> {
+  return db.transaction(async (tx) => {
+    const [root] = await tx
+      .select()
+      .from(canvasNode)
+      .where(eq(canvasNode.id, nodeId));
+
+    if (!root) {
+      throw new NotFoundError("node", nodeId);
+    }
+    if (!BRANCHABLE.has(root.kind)) {
+      throw new BranchError(`A ${root.kind} card cannot start a new canvas`);
+    }
+
+    const source = await tx.query.canvas.findFirst({
+      where: { id: root.canvasId },
+      with: { nodes: true, edges: true },
+    });
+    const kinds = new Map(source!.nodes.map((n) => [n.id, n.kind]));
+    const children = new Map<string, string[]>();
+    for (const { fromNode, toNode } of source!.edges) {
+      children.set(fromNode, [...(children.get(fromNode) ?? []), toNode]);
+    }
+
+    const moved = new Set<string>();
+    const pending = [root.id];
+    while (pending.length) {
+      const id = pending.pop()!;
+      const kind = kinds.get(id);
+      if (moved.has(id) || kind === "goal") {
+        continue;
+      }
+      moved.add(id);
+      pending.push(...(children.get(id) ?? []));
+    }
+
+    const now = isoNow();
+    const title = String(parsePayload(root.payload).title ?? "").trim();
+
+    const [created] = await tx
+      .insert(canvas)
+      .values({
+        projectId: source!.projectId,
+        title: title || source!.title,
+        parentCanvasId: source!.id,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning();
+    const canvasId = created!.id;
+
+    const [link] = await tx
+      .insert(canvasNode)
+      .values({
+        canvasId: source!.id,
+        kind: "canvas",
+        x: root.x,
+        y: root.y,
+        payload: JSON.stringify({
+          title: title || created!.title,
+          canvasId,
+        }),
+        createdBy: "user",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning({ id: canvasNode.id });
+
+    const ids = [...moved];
+    await tx
+      .update(canvasNode)
+      .set({ canvasId })
+      .where(inArray(canvasNode.id, ids));
+
+    for (const edge of source!.edges) {
+      const from = moved.has(edge.fromNode);
+      const to = moved.has(edge.toNode);
+      if (from && to) {
+        await tx
+          .update(canvasEdge)
+          .set({ canvasId })
+          .where(eq(canvasEdge.id, edge.id));
+      } else if (to && edge.toNode === root.id) {
+        // Whatever led to the card now leads to its link.
+        await tx
+          .update(canvasEdge)
+          .set({ toNode: link!.id })
+          .where(eq(canvasEdge.id, edge.id));
+      } else if (from && edge.fromNode === root.id) {
+        // Whatever the card led to is now led to by its link.
+        await tx
+          .update(canvasEdge)
+          .set({ fromNode: link!.id })
+          .where(eq(canvasEdge.id, edge.id));
+      } else if (from || to) {
+        await tx.delete(canvasEdge).where(eq(canvasEdge.id, edge.id));
+      }
+    }
+
+    // The moved card becomes the goal of the new canvas.
+    const { label: _label, ...rootPayload } = parsePayload(root.payload);
+    const status = ["proved", "disproved"].includes(String(rootPayload.status))
+      ? rootPayload.status
+      : "open";
+    await tx
+      .update(canvasNode)
+      .set({
+        kind: "goal",
+        payload: JSON.stringify({ ...rootPayload, status }),
+        updatedAt: now,
+      })
+      .where(eq(canvasNode.id, root.id));
+
+    await touchCanvas(tx, source!.id, now);
+    return { canvas: created!, moved: ids, link: link!.id };
+  });
 }

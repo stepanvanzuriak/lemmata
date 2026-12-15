@@ -1,7 +1,7 @@
-export type ToolboxLanguage = "python" | "lean";
+export type ModuleLanguage = "python" | "lean";
 
-export type ToolboxEntry = {
-  language: ToolboxLanguage;
+export type ModuleEntry = {
+  language: ModuleLanguage;
   name: string;
   kind: string;
   startLine: number;
@@ -12,7 +12,7 @@ export type ToolboxEntry = {
 
 // Mask comments and strings without changing line positions. This is a source
 // outline, not a parser or a proof of each declaration's independence.
-function maskSource(source: string, language: ToolboxLanguage) {
+function maskSource(source: string, language: ModuleLanguage) {
   let result = "";
   let quote = "";
   let commentDepth = 0;
@@ -71,15 +71,15 @@ function maskSource(source: string, language: ToolboxLanguage) {
   return result;
 }
 
-export function indexToolbox(
+export function indexModule(
   source: string,
-  language: ToolboxLanguage,
-): ToolboxEntry[] {
+  language: ModuleLanguage,
+): ModuleEntry[] {
   const lines = source.split("\n");
   const masked = maskSource(source, language).split("\n");
-  const entries: ToolboxEntry[] = [];
+  const entries: ModuleEntry[] = [];
   const scopes: { name: string; namespace: boolean; source: string }[] = [];
-  let active: ToolboxEntry | undefined;
+  let active: ModuleEntry | undefined;
   let prefix: number | undefined;
   let pythonDepth = 0;
   let pythonBackslash = false;

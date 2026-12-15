@@ -2,13 +2,19 @@ import { mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
   isoNow,
+  listModules,
   parsePayload,
   updateNode,
   type CanvasNode,
   type Db,
 } from "core";
 import type { CardFigure, CardRun, RunOutput, Toolchain } from "shared";
-import { runLean, runPython, type LeanReport } from "./exec.js";
+import {
+  runLean,
+  runPython,
+  type LeanReport,
+  type SourceModule,
+} from "./exec.js";
 import { leanCommand, pythonCommand } from "./toolchain.js";
 
 export const RUNNABLE_KINDS = new Set(["python", "lean"]);
@@ -17,6 +23,7 @@ export type RunCardOptions = {
   workspaceDir: string;
   toolchain: Promise<Toolchain>;
   isolated: boolean;
+  signal?: AbortSignal;
 };
 
 export async function projectDir(
@@ -82,6 +89,9 @@ function pythonBadge(output: RunOutput, figures: number) {
   const suffix =
     figures > 0 ? ` · ${figures} figure${figures > 1 ? "s" : ""}` : "";
 
+  if (output.stopped) {
+    return `Stopped${suffix}`;
+  }
   if (output.timedOut) {
     return `Timed out${suffix}`;
   }
@@ -97,6 +107,9 @@ function leanBadge(output: RunOutput, report: LeanReport, found: boolean) {
 
   if (!found) {
     return "Lean not found";
+  }
+  if (output.stopped) {
+    return "Stopped";
   }
   if (output.timedOut) {
     return "Timed out";
@@ -121,8 +134,8 @@ async function runPythonCard(
   source: string,
   cwd: string,
   nodeId: string,
-  { toolchain, isolated, workspaceDir }: RunCardOptions,
-  toolbox?: string,
+  { toolchain, isolated, workspaceDir, signal }: RunCardOptions,
+  modules: SourceModule[],
 ): Promise<CardRun> {
   const outDir = figuresDir(workspaceDir, nodeId);
 
@@ -132,13 +145,13 @@ async function runPythonCard(
   const output = await runPython(
     source,
     pythonCommand(await toolchain),
-    { cwd, isolated, outDir },
-    toolbox,
+    { cwd, isolated, outDir, signal },
+    modules,
   );
   const figures = await readFigures(outDir);
 
   return {
-    ok: !output.timedOut && output.exitCode === 0,
+    ok: !output.timedOut && !output.stopped && output.exitCode === 0,
     output,
     badge: pythonBadge(output, figures.length),
     runAt: isoNow(),
@@ -149,19 +162,20 @@ async function runPythonCard(
 async function runLeanCard(
   source: string,
   cwd: string,
-  { workspaceDir, isolated }: RunCardOptions,
-  toolbox?: string,
+  { workspaceDir, isolated, signal }: RunCardOptions,
+  modules: SourceModule[],
 ): Promise<CardRun> {
   const { output, report, found } = await runLean(
     source,
     join(workspaceDir, ".lemmata", "lean"),
-    { cwd, isolated },
+    { cwd, isolated, signal },
     leanCommand(),
-    toolbox,
+    modules,
   );
   const ok =
     found &&
     !output.timedOut &&
+    !output.stopped &&
     output.exitCode === 0 &&
     !report.diagnostics.some((d) => d.severity === "error") &&
     !report.hasSorry &&
@@ -176,28 +190,82 @@ async function runLeanCard(
   };
 }
 
+export type RunnableKind = "python" | "lean";
+
+/** The project's module cards of this language, with `drafts` in place of (or added to) the saved ones. */
+export async function projectModules(
+  db: Db,
+  canvasId: string,
+  kind: RunnableKind,
+  drafts: SourceModule[] = [],
+): Promise<SourceModule[]> {
+  const canvas = await db.query.canvas.findFirst({ where: { id: canvasId } });
+  const saved = canvas ? await listModules(db, canvas.projectId, kind) : [];
+  const drafted = new Set(drafts.map((d) => d.name));
+
+  return [
+    ...saved
+      .filter((m) => !drafted.has(m.name))
+      .map(({ name, source }) => ({ name, source })),
+    ...drafts,
+  ];
+}
+
+/**
+ * Runs source the way a card on the canvas runs: project dir as cwd, and every
+ * module card of the project importable by its module name (`drafts` replace
+ * saved modules of the same name). Nothing is saved; python figures land in
+ * `figuresDir(workspaceDir, figuresKey)`.
+ */
+export async function runSource(
+  db: Db,
+  input: {
+    canvasId: string;
+    kind: RunnableKind;
+    source: string;
+    figuresKey: string;
+    drafts?: SourceModule[];
+  },
+  options: RunCardOptions,
+): Promise<CardRun> {
+  const cwd = await projectDir(db, input.canvasId, options.workspaceDir);
+  const modules = await projectModules(
+    db,
+    input.canvasId,
+    input.kind,
+    input.drafts,
+  );
+
+  return input.kind === "python"
+    ? runPythonCard(input.source, cwd, input.figuresKey, options, modules)
+    : runLeanCard(input.source, cwd, options, modules);
+}
+
 async function runCardNodeNow(
   db: Db,
   node: CanvasNode,
   options: RunCardOptions,
 ): Promise<CanvasNode | undefined> {
-  const source = String(parsePayload(node.payload).source ?? "");
-  const cwd = await projectDir(db, node.canvasId, options.workspaceDir);
+  if (options.signal?.aborted) {
+    // Stopped while it waited behind an earlier run of the same card.
+    return db.query.canvasNode.findFirst({ where: { id: node.id } });
+  }
 
-  const toolboxCard = await db.query.canvasNode.findFirst({
-    where: { canvasId: node.canvasId, kind: "toolbox" },
-  });
-  const toolbox = toolboxCard
-    ? String(parsePayload(toolboxCard.payload)[node.kind] ?? "")
-    : "";
+  const source = String(parsePayload(node.payload).source ?? "");
 
   await updateNode(db, node.id, { runningSince: Date.now() });
 
   try {
-    const run =
-      node.kind === "python"
-        ? await runPythonCard(source, cwd, node.id, options, toolbox)
-        : await runLeanCard(source, cwd, options, toolbox);
+    const run = await runSource(
+      db,
+      {
+        canvasId: node.canvasId,
+        kind: node.kind as RunnableKind,
+        source,
+        figuresKey: node.id,
+      },
+      options,
+    );
 
     return await updateNode(db, node.id, { run, runningSince: undefined });
   } catch (error) {
@@ -207,6 +275,23 @@ async function runCardNodeNow(
 }
 
 const queues = new Map<string, Promise<unknown>>();
+const stoppers = new Map<string, Set<AbortController>>();
+
+/** Stops the card's running run and drops its queued ones. Returns how many it stopped. */
+export function stopCardRun(nodeId: string): number {
+  const controllers = stoppers.get(nodeId);
+
+  if (!controllers) {
+    return 0;
+  }
+  for (const controller of controllers) {
+    controller.abort();
+  }
+  stoppers.delete(nodeId);
+  return controllers.size;
+}
+
+export const isCardRunning = (nodeId: string) => stoppers.has(nodeId);
 
 /** Runs of one card go one after another: they share a figures folder that each run empties first. */
 export function runCardNode(
@@ -214,10 +299,27 @@ export function runCardNode(
   node: CanvasNode,
   options: RunCardOptions,
 ): Promise<CanvasNode | undefined> {
+  const controller = new AbortController();
+  const controllers = stoppers.get(node.id) ?? new Set<AbortController>();
+  const forward = () => controller.abort();
+
+  controllers.add(controller);
+  stoppers.set(node.id, controllers);
+  options.signal?.addEventListener("abort", forward, { once: true });
+
   const previous = queues.get(node.id) ?? Promise.resolve();
   const next = previous
     .catch(() => {})
-    .then(() => runCardNodeNow(db, node, options));
+    .then(() =>
+      runCardNodeNow(db, node, { ...options, signal: controller.signal }),
+    )
+    .finally(() => {
+      options.signal?.removeEventListener("abort", forward);
+      controllers.delete(controller);
+      if (controllers.size === 0 && stoppers.get(node.id) === controllers) {
+        stoppers.delete(node.id);
+      }
+    });
   const tail = next.catch(() => {});
 
   queues.set(node.id, tail);

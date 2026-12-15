@@ -1,21 +1,23 @@
 import type {
   BasePayload,
   CanvasNode,
+  CardProgress,
   CardRun,
   LiteraturePayload,
   NodeKind,
   PaperPayload,
   Resolved,
+  TaskPayload,
 } from "shared";
 
 export type CardFields = Partial<BasePayload> & {
   label?: string;
   status?: string;
   source?: string;
-  python?: string;
-  lean?: string;
+  module?: string;
   run?: CardRun;
   resolved?: Resolved | null;
+  progress?: CardProgress;
 };
 
 export const fieldsOf = (node: CanvasNode) => node.payload as CardFields;
@@ -25,6 +27,9 @@ export const literatureOf = (node: CanvasNode) =>
 
 export const paperOf = (node: CanvasNode) =>
   node.payload as Partial<PaperPayload>;
+
+export const taskOf = (node: CanvasNode) =>
+  node.payload as Partial<TaskPayload>;
 
 export const isArchived = (node: CanvasNode) =>
   Boolean(fieldsOf(node).archived);
@@ -40,7 +45,8 @@ export const KIND_LABELS: Record<NodeKind, string> = {
   literature: "Literature",
   python: "Python",
   lean: "Lean",
-  toolbox: "Toolbox",
+  canvas: "Branch",
+  task: "Task",
 };
 
 export const CREATABLE_KINDS = [
@@ -49,8 +55,8 @@ export const CREATABLE_KINDS = [
   "attack",
   "python",
   "lean",
-  "toolbox",
   "note",
+  "task",
 ] as const satisfies readonly NodeKind[];
 
 export type CreatableKind = (typeof CREATABLE_KINDS)[number];

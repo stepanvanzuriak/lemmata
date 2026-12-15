@@ -1,6 +1,13 @@
 import "@xyflow/react/dist/style.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Navigate, useParams } from "react-router";
+import { createPortal } from "react-dom";
+import {
+  Link,
+  Navigate,
+  useLocation,
+  useOutletContext,
+  useParams,
+} from "react-router";
 import {
   Background,
   BackgroundVariant,
@@ -12,10 +19,11 @@ import {
   type Connection,
 } from "@xyflow/react";
 import { Button } from "@heroui/react";
-import type { AddNodeRequest, CanvasNode, EdgeKind } from "shared";
+import type { AddNodeRequest, Canvas, CanvasNode, EdgeKind } from "shared";
 import {
   useAddEdge,
   useAddNode,
+  useCanvas,
   useCanvases,
   useCreateCanvas,
   useDeleteEdge,
@@ -26,6 +34,8 @@ import {
 import { useGetAllProjects } from "../api/projects";
 import { AddPaperDialog } from "../components/canvas/AddPaperDialog";
 import { CardViewer } from "../components/canvas/CardViewer";
+import { LearningProvider } from "../components/canvas/LearningProvider";
+import { useLearning } from "../lib/learning";
 import { LocalMiniMap } from "../components/canvas/LocalMiniMap";
 import { collapseCards } from "../components/canvas/collapse";
 import { CardNode } from "../components/canvas/cards/CardNode";
@@ -43,14 +53,13 @@ import { ChatPanel } from "../components/chat/ChatPanel";
 import { Empty, ErrorNote, Loading } from "../components/common/State";
 import { useCurrentProjectId, useTheme } from "../lib/hooks";
 import { useChatStore } from "../stores/chat";
-import { downloadLatex } from "../lib/latex";
 import { cardSize, tidyLayout } from "../lib/layout";
 import { paths } from "../lib/paths";
 
 const nodeTypes = { card: CardNode };
 const edgeTypes = { kind: KindEdge };
 
-function nextLabel(labels: (string | undefined)[], prefix: "H" | "A") {
+function nextLabel(labels: (string | undefined)[], prefix: "H" | "A" | "T") {
   const pattern = new RegExp(`^${prefix}(\\d+)$`);
   const numbers = labels.map((label) => Number(label?.match(pattern)?.[1]));
   return `${prefix}${Math.max(0, ...numbers.filter(Number.isFinite)) + 1}`;
@@ -77,17 +86,16 @@ function newPayload(
       return { title: "Python check", source: "" };
     case "lean":
       return { title: "Lean check", source: "" };
-    case "toolbox":
-      return {
-        title: "Toolbox",
-        text: "Reusable Python and Lean snippets",
-        python: "",
-        lean: "",
-      };
     case "note":
       return { title: "Note" };
     case "statement":
       return { title: "New statement" };
+    case "task":
+      return {
+        title: "New task",
+        label: nextLabel(labels, "T"),
+        status: "todo",
+      };
   }
 }
 
@@ -108,6 +116,39 @@ function literatureRef(selected?: CanvasNode) {
   return fieldsOf(selected).label ?? selected.id;
 }
 
+function CanvasCrumb({ canvas }: { canvas: Canvas }) {
+  const siblings = useCanvases(canvas.projectId);
+  const parent = siblings.data?.find(({ id }) => id === canvas.parentCanvasId);
+  const parentDetail = useCanvas(canvas.parentCanvasId ?? "");
+  const marker = parentDetail.data?.nodes.find(
+    ({ kind, payload }) =>
+      kind === "canvas" &&
+      (payload as { canvasId?: string }).canvasId === canvas.id,
+  );
+
+  return (
+    <div className="flex items-center gap-2 text-sm text-lm-muted">
+      <Link to={paths.project(canvas.projectId)}>All canvases</Link>
+      <span aria-hidden="true">/</span>
+      <span className="font-medium text-lm-ink2">
+        {canvas.title || "Main canvas"}
+      </span>
+      {parent && (
+        <>
+          <span aria-hidden="true">·</span>
+          <span>Branched from</span>
+          <Link
+            to={`${paths.canvas}/${parent.id}`}
+            state={marker ? { focusId: marker.id } : undefined}
+          >
+            {parent.title || "Main canvas"}
+          </Link>
+        </>
+      )}
+    </div>
+  );
+}
+
 function CanvasEditor({ canvasId }: { canvasId: string }) {
   const {
     query,
@@ -121,7 +162,10 @@ function CanvasEditor({ canvasId }: { canvasId: string }) {
   const { resolved } = useTheme();
   const { screenToFlowPosition, fitView } = useReactFlow();
   const wrapper = useRef<HTMLDivElement>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(
+    (useLocation().state as { focusId?: string } | null)?.focusId ?? null,
+  );
+  const crumbSlot = useOutletContext<HTMLDivElement | null>();
   const [pending, setPending] = useState<Connection | null>(null);
   const [addingPaper, setAddingPaper] = useState(false);
   const collapsedIds = useMemo(
@@ -131,6 +175,22 @@ function CanvasEditor({ canvasId }: { canvasId: string }) {
       ),
     [nodes],
   );
+  const { focusId } = (useLocation().state as { focusId?: string }) ?? {};
+  const loaded = Boolean(detail);
+  const panTo = useCallback(
+    (id: string) =>
+      requestAnimationFrame(() =>
+        fitView({ nodes: [{ id }], maxZoom: 1, duration: 300 }),
+      ),
+    [fitView],
+  );
+
+  useEffect(() => {
+    if (focusId && loaded) {
+      panTo(focusId);
+    }
+  }, [focusId, loaded, panTo]);
+
   const { mutate: setCollapsed } = useSetNodeCollapsed(canvasId);
   const toggleChildren = useCallback(
     (id: string) => {
@@ -144,6 +204,7 @@ function CanvasEditor({ canvasId }: { canvasId: string }) {
   const deleteEdge = useDeleteEdge(canvasId);
   const savePositions = useSaveNodePositions(canvasId);
   const send = (text: string) => useChatStore.getState().send?.(text);
+  const learning = useLearning();
   const showArchived = useChatStore((state) => state.showArchived);
   const setFocus = useChatStore((state) => state.setFocus);
 
@@ -369,6 +430,8 @@ function CanvasEditor({ canvasId }: { canvasId: string }) {
           fitViewOptions={{ maxZoom: 1 }}
           proOptions={{ hideAttribution: true }}
         >
+          {crumbSlot &&
+            createPortal(<CanvasCrumb canvas={detail.canvas} />, crumbSlot)}
           <Background variant={BackgroundVariant.Dots} gap={20} size={1.5} />
           <Controls showInteractive={false} />
           <LocalMiniMap selectedId={selectedId} />
@@ -384,13 +447,14 @@ function CanvasEditor({ canvasId }: { canvasId: string }) {
               onTidy={tidy}
               onCleanup={() => send("/tidy")}
               onReset={() => send("/reset")}
-              onLiterature={() =>
-                send(`/literature ${literatureRef(selected)}`)
+              onLiterature={
+                learning
+                  ? undefined
+                  : () => send(`/literature ${literatureRef(selected)}`)
               }
               onAddPaper={() => setAddingPaper(true)}
-              onExport={() => downloadLatex(visibleDetail)}
+              onExport={() => send("/export")}
               isPending={addNode.isPending}
-              hasToolbox={detail.nodes.some((node) => node.kind === "toolbox")}
             />
           </Panel>
           {pending && (
@@ -446,7 +510,9 @@ export function CanvasPage() {
 
   return (
     <ReactFlowProvider>
-      <CanvasEditor key={id} canvasId={id!} />
+      <LearningProvider canvasId={id!}>
+        <CanvasEditor key={id} canvasId={id!} />
+      </LearningProvider>
     </ReactFlowProvider>
   );
 }

@@ -15,6 +15,8 @@ import type { ArxivClient } from "../../arxiv/arxiv.js";
 import { feedArxiv } from "../helpers/arxiv.js";
 import { authed, HOST, testApp } from "../helpers/app.js";
 import { hasPillow, STUB_PYPLOT } from "../helpers/matplotlib.js";
+import { isCardRunning } from "../../runCard.js";
+import { TOOL_META } from "../../mcp/tools/annotations.js";
 import { callTool, connectMcp, textOf, type App } from "../helpers/mcp.js";
 
 async function setup(arxiv?: ArxivClient) {
@@ -89,25 +91,102 @@ it("lists tools for a live secret", async () => {
   expect(tools.map((t) => t.name).sort()).toEqual([
     "add_paper",
     "archive_cards",
+    "check_lean",
+    "check_python",
     "connect_cards",
     "create_cards",
-    "delete_toolbox",
+    "disconnect_cards",
+    "edit_card",
     "get_canvas_index",
     "get_card",
-    "get_toolbox_function",
-    "get_toolbox_index",
+    "get_module_declaration",
+    "get_module_index",
     "read_canvas",
     "read_paper",
     "record_literature",
     "remember",
     "resolve_note",
     "run_card",
+    "search_card_history",
     "search_cards",
     "search_lean",
     "search_literature",
+    "search_project_cards",
     "search_python",
+    "stop_card",
     "update_card",
+    "update_progress",
   ]);
+});
+
+it("gives every tool a title and behaviour hints", async () => {
+  const { app, secret } = await setup();
+  const client = await connect(app, {
+    cwd: "/tmp",
+    prompt: "",
+    mcpServers: mcpConfigFor(secret, 4317),
+  });
+  const { tools } = await client.listTools();
+  const preprint = Object.keys(TOOL_META).filter((t) => t.endsWith("preprint"));
+
+  // Only an export run gets the preprint tools.
+  expect(preprint).toHaveLength(4);
+  expect([...tools.map((t) => t.name), ...preprint].sort()).toEqual(
+    Object.keys(TOOL_META).sort(),
+  );
+  for (const tool of tools) {
+    const hints = tool.annotations ?? {};
+
+    expect(tool.title, tool.name).toBeTruthy();
+    expect(typeof hints.readOnlyHint, tool.name).toBe("boolean");
+    expect(typeof hints.openWorldHint, tool.name).toBe("boolean");
+    if (!hints.readOnlyHint) {
+      expect(typeof hints.destructiveHint, tool.name).toBe("boolean");
+    }
+  }
+  const byName = new Map(tools.map((t) => [t.name, t.annotations]));
+  expect(byName.get("read_canvas")?.readOnlyHint).toBe(true);
+  expect(byName.get("archive_cards")?.destructiveHint).toBe(true);
+  expect(byName.get("search_literature")?.openWorldHint).toBe(true);
+});
+
+it("search_project_cards finds cards on every canvas of the project", async () => {
+  const { app, canvas, secret } = await setup();
+  const client = await connect(app, {
+    cwd: "/tmp",
+    prompt: "",
+    mcpServers: mcpConfigFor(secret, 4317),
+  });
+  const other = (await (
+    await app.request(`/api/projects/${canvas.projectId}/canvases`, {
+      method: "POST",
+      headers: authed({ "content-type": "application/json" }),
+      body: JSON.stringify({ title: "Branch" }),
+    })
+  ).json()) as Canvas;
+  await app.request(`/api/canvases/${other.id}/nodes`, {
+    method: "POST",
+    headers: authed({ "content-type": "application/json" }),
+    body: JSON.stringify({
+      kind: "note",
+      payload: { title: "Elsewhere lemma" },
+    }),
+  });
+  await call(client, "create_cards", {
+    cards: [{ kind: "note", title: "Here lemma", text: "x" }],
+  });
+
+  const own = await call(client, "search_cards", { query: "lemma" });
+  expect(JSON.parse(textOf(own)).total).toBe(1);
+  const result = await call(client, "search_project_cards", {
+    query: "lemma",
+  });
+  expect(result.isError).toBeFalsy();
+  const found = JSON.parse(textOf(result));
+  expect(found.total).toBe(2);
+  expect(
+    found.cards.map((c: { canvasId: string }) => c.canvasId).sort(),
+  ).toEqual([canvas.id, other.id].sort());
 });
 
 it("indexes all canvas cards by type and reports LaTeX errors to agents", async () => {
@@ -181,60 +260,112 @@ it("indexes all canvas cards by type and reports LaTeX errors to agents", async 
   expect((await index()).total).toBe(56);
 });
 
-it("indexes and retrieves toolbox declarations without reading all source", async () => {
+it("indexes module cards, reads one declaration, and runs cards that import them", async () => {
   const { app, secret } = await setup();
   const client = await connect(app, {
     cwd: "/tmp",
     prompt: "",
     mcpServers: mcpConfigFor(secret, 4317),
   });
-  expect((await call(client, "get_toolbox_index", {})).isError).toBe(true);
-  await call(client, "create_cards", {
+  const json = (result: CallToolResult) => JSON.parse(textOf(result));
+
+  expect(json(await call(client, "get_module_index", {})).total).toBe(0);
+  const created = await call(client, "create_cards", {
     cards: [
       {
-        kind: "toolbox",
-        title: "Toolbox",
-        python:
-          "def double(n):\n    return 2 * n\n\ndef other():\n    return 0",
-        lean: "def double (n : Nat) := n + n",
+        kind: "python",
+        title: "Arithmetic",
+        module: "arith",
+        source:
+          "def double(n):\n    return 2 * n\n\ndef other():\n    return 0\n\nif __name__ == '__main__':\n    print('demo')",
+      },
+      {
+        kind: "lean",
+        title: "Doubling",
+        module: "Arith.Double",
+        source: "def double (n : Nat) := n + n",
+      },
+      {
+        kind: "python",
+        title: "uses arith",
+        source: "from arith import double\nprint(double(21))",
       },
     ],
   });
-  const index = JSON.parse(
-    textOf(await call(client, "get_toolbox_index", { limit: 1 })),
+  expect(created.isError).toBeFalsy();
+
+  const index = json(await call(client, "get_module_index", { limit: 1 }));
+  expect(index.modules.map((m: { module: string }) => m.module).sort()).toEqual(
+    ["Arith.Double", "arith"],
   );
   expect(index.total).toBe(3);
   expect(index.nextOffset).toBe(1);
-  expect(index.entries[0]).toMatchObject({
-    name: "double",
-    language: "python",
-  });
   expect(index.entries[0]).not.toHaveProperty("source");
-  const filtered = JSON.parse(
-    textOf(
-      await call(client, "get_toolbox_index", {
+  expect(
+    json(await call(client, "get_module_index", { offset: 1 })).modules,
+  ).toBeUndefined();
+  expect(
+    json(
+      await call(client, "get_module_index", {
         language: "lean",
         query: "double",
       }),
-    ),
-  );
-  expect(filtered.total).toBe(1);
+    ).total,
+  ).toBe(1);
+
   expect(
-    (await call(client, "get_toolbox_function", { name: "double" })).isError,
+    (await call(client, "get_module_declaration", { name: "double" })).isError,
   ).toBe(true);
-  const definition = JSON.parse(
-    textOf(
-      await call(client, "get_toolbox_function", {
-        name: "double",
-        language: "python",
-      }),
-    ),
+  const definition = json(
+    await call(client, "get_module_declaration", {
+      name: "double",
+      module: "arith",
+    }),
   );
-  expect(definition.toolboxId).toBe(index.toolboxId);
   expect(definition.source).toBe("def double(n):\n    return 2 * n");
   expect(
-    (await call(client, "get_toolbox_function", { name: "absent" })).isError,
+    (await call(client, "get_module_declaration", { name: "absent" })).isError,
   ).toBe(true);
+
+  // Running the importer runs the module, but not its __main__ block.
+  const run = textOf(await call(client, "run_card", { id: "uses arith" }));
+  expect(run).toContain("stdout:\n42");
+  expect(run).not.toContain("demo");
+
+  // A draft module replaces the saved one for a scratch check only.
+  const draft = textOf(
+    await call(client, "check_python", {
+      source: "from arith import double\nprint(double(21))",
+      modules: [{ name: "arith", source: "def double(n):\n    return 3 * n" }],
+    }),
+  );
+  expect(draft).toContain("63");
+
+  const clash = await call(client, "create_cards", {
+    cards: [{ kind: "python", title: "Again", module: "arith", source: "" }],
+  });
+  expect(clash.isError).toBe(true);
+  expect(textOf(clash)).toMatch(/already exists in this project/);
+});
+
+it("answers a repeated, unchanged get_card with a short notice", async () => {
+  const { app, secret } = await setup();
+  const client = await connect(app, {
+    cwd: "/tmp",
+    prompt: "",
+    mcpServers: mcpConfigFor(secret, 4317),
+  });
+  await call(client, "create_cards", {
+    cards: [{ kind: "hypothesis", title: "Orbits shrink", markdown: "Body" }],
+  });
+  const read = async (args: object = {}) =>
+    textOf(await call(client, "get_card", { id: "H1", ...args }));
+
+  expect(await read()).toContain("markdown: Body");
+  expect(await read()).toMatch(/H1 "Orbits shrink" is unchanged since/);
+  expect(await read({ refresh: true })).toContain("markdown: Body");
+  await call(client, "update_card", { id: "H1", markdown: "New body" });
+  expect(await read()).toContain("markdown: New body");
 });
 
 it("answers 401 without a secret or after the run ends", async () => {
@@ -352,8 +483,20 @@ it("searches cards with compact pages, content matches and archive filtering", a
     }),
   });
   expect((await search()).total).toBe(3);
-  const full = await call(client, "get_card", { id: body.cards[0].id });
-  expect(textOf(full)).toContain(`${long} HiddenLemma ${long}`);
+  const id = body.cards[0].id;
+  const full = textOf(await call(client, "get_card", { id }));
+  expect(full).toContain(`${long} HiddenLemma `);
+  expect(full).toContain(
+    `more chars; get_card ${id} with field "markdown" and offset 20000 reads on`,
+  );
+  const page = (offset: number) =>
+    call(client, "get_card", { id, field: "markdown", offset });
+  const pages = [textOf(await page(0)), textOf(await page(20_000))];
+  expect(pages[0]).toContain(`chars 0-20000 of ${long.length * 2 + 13}`);
+  expect(pages[1]).toMatch(/x{13}\n\[end\]$/);
+  expect(pages.map((p) => p.split("\n").slice(1, -1).join("\n")).join("")).toBe(
+    `${long} HiddenLemma ${long}`,
+  );
   for (const args of [{ limit: 51 }, { limit: 0 }, { offset: -1 }]) {
     expect((await call(client, "search_cards", args)).isError).toBe(true);
   }
@@ -464,6 +607,49 @@ it.skipIf(!hasPillow)(
   },
 );
 
+it("stop_card ends a running card and run_card returns what it printed", async () => {
+  const { app, secret } = await setup();
+  const client = await connect(app, {
+    cwd: "/tmp",
+    prompt: "",
+    mcpServers: mcpConfigFor(secret, 4317),
+  });
+  const created = await call(client, "create_cards", {
+    cards: [
+      {
+        kind: "python",
+        title: "spin",
+        source:
+          "import time\nprint('started')\ndef spin():\n    while True:\n        time.sleep(0.05)\nspin()",
+      },
+    ],
+  });
+  const id = textOf(created).match(/\[(\w+)\]/)![1]!;
+
+  expect(textOf(await call(client, "stop_card", { id }))).toContain(
+    "is not running",
+  );
+
+  const running = call(client, "run_card", { id });
+  for (let i = 0; i < 200 && !isCardRunning(id); i++) {
+    await new Promise((done) => setTimeout(done, 25));
+  }
+  // Let python start and print before it is stopped.
+  await new Promise((done) => setTimeout(done, 500));
+  const stopped = await call(client, "stop_card", { id });
+  const result = await running;
+
+  expect(textOf(stopped)).toContain(`Stopped [${id}]`);
+  expect(textOf(result)).toContain("Result: Stopped");
+  expect(textOf(result)).toContain("started");
+  expect(textOf(result)).toContain("in spin");
+  expect(textOf(result)).toContain("The run was stopped");
+  expect(isCardRunning(id)).toBe(false);
+  expect(textOf(await call(client, "stop_card", { id: "goal" }))).toContain(
+    "cannot be run",
+  );
+});
+
 const PAPER_TEX = [
   "\\documentclass{article}",
   "\\begin{document}",
@@ -528,4 +714,113 @@ it("refuses read_paper on a card that is not a paper", async () => {
 
   expect(result.isError).toBe(true);
   expect(textOf(result)).toContain("not a paper");
+});
+
+it("tells agents when updating or linking a card restored it from the archive", async () => {
+  const { app, secret } = await setup();
+  const client = await connect(app, {
+    cwd: "/tmp",
+    prompt: "",
+    mcpServers: mcpConfigFor(secret, 4317),
+  });
+  await call(client, "create_cards", {
+    cards: [
+      { kind: "note", title: "Old note" },
+      { kind: "note", title: "Older note" },
+      { kind: "hypothesis", title: "Claim" },
+    ],
+  });
+  await call(client, "archive_cards", {
+    ids: ["Old note", "Older note"],
+    reason: "superseded",
+  });
+
+  const linked = await call(client, "connect_cards", {
+    from: "H1",
+    to: "Old note",
+    kind: "depends-on",
+  });
+  expect(textOf(linked)).toContain('Restored "Old note" from the archive');
+
+  const updated = await call(client, "update_card", {
+    id: "Older note",
+    markdown: "still relevant",
+  });
+  expect(textOf(updated)).toContain("restored and visible again");
+  const again = await call(client, "update_card", {
+    id: "Older note",
+    markdown: "still relevant, twice",
+  });
+  expect(textOf(again)).not.toContain("restored");
+});
+
+it("disconnect_cards removes links between two cards", async () => {
+  const { app, secret } = await setup();
+  const client = await connect(app, {
+    cwd: "/tmp",
+    prompt: "",
+    mcpServers: mcpConfigFor(secret, 4317),
+  });
+  await call(client, "create_cards", {
+    cards: [
+      { kind: "hypothesis", title: "Claim" },
+      { kind: "note", title: "Stale note" },
+    ],
+  });
+  await call(client, "connect_cards", {
+    from: "H1",
+    to: "Stale note",
+    kind: "depends-on",
+  });
+
+  const wrongKind = await call(client, "disconnect_cards", {
+    from: "H1",
+    to: "Stale note",
+    kind: "tested-by",
+    reason: "wrong",
+  });
+  expect(wrongKind.isError).toBe(true);
+
+  const removed = await call(client, "disconnect_cards", {
+    from: "Stale note",
+    to: "H1",
+    reason: "no longer relevant",
+  });
+  expect(textOf(removed)).toContain("Removed 1 link (depends-on)");
+  expect(textOf(await call(client, "get_card", { id: "H1" }))).not.toContain(
+    "Stale note",
+  );
+});
+
+it("updates one markdown section without resending the card", async () => {
+  const { app, secret } = await setup();
+  const client = await connect(app, {
+    cwd: "/tmp",
+    prompt: "",
+    mcpServers: mcpConfigFor(secret, 4317),
+  });
+  await call(client, "create_cards", {
+    cards: [
+      {
+        kind: "hypothesis",
+        title: "Claim",
+        markdown: "Long argument.\n\n## Progress\nold",
+      },
+    ],
+  });
+
+  const updated = await call(client, "update_card", {
+    id: "H1",
+    section: { heading: "Progress", content: "**Next** step two" },
+  });
+  expect(updated.isError).toBeFalsy();
+  expect(textOf(await call(client, "get_card", { id: "H1" }))).toContain(
+    "Long argument.\n\n## Progress\n\n**Next** step two",
+  );
+  const both = await call(client, "update_card", {
+    id: "H1",
+    markdown: "x",
+    section: { heading: "Progress", content: "y" },
+  });
+  expect(both.isError).toBe(true);
 });

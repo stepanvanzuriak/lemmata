@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { capitalize } from "lodash";
 import { Link } from "react-router";
 import {
   Button,
@@ -26,15 +25,17 @@ import {
   useRemoveAgent,
 } from "../../api/chat";
 import { useCanvas } from "../../api/canvases";
+import { usePreprints } from "../../api/preprints";
 import { useChatStore } from "../../stores/chat";
 import { Markdown } from "../common/Markdown";
 import { AgentDialog } from "./AgentDialog";
 import { archivedByRun } from "../canvas/kinds";
 import { CardsChanged } from "./CardsChanged";
 import { CleanupNotice } from "./CleanupNotice";
-import { NextSteps } from "./NextSteps";
+import { PreprintFiles } from "./PreprintFiles";
 import { ModelSelect } from "./ModelSelect";
 import { useChatRuns, type LiveRun } from "./useChatRuns";
+import { roleLabel, useLearning } from "../../lib/learning";
 
 const ROLES = ["prover", "referee"] as const;
 const STICK_DISTANCE = 48;
@@ -43,6 +44,7 @@ const TASK_SPEAKERS: [RegExp, string][] = [
   [/^\/literature\b/, "Literature"],
   [/^\/tidy\b/, "Curator"],
   [/^\/reset\b/, "Curator"],
+  [/^\/export\b/, "Export"],
 ];
 
 function askedBy(messages: ChatMessage[], index: number) {
@@ -61,14 +63,15 @@ function askedBy(messages: ChatMessage[], index: number) {
 function speaker(
   message: ChatMessage,
   agents: CanvasAgent[],
-  asked?: ChatMessage,
+  asked: ChatMessage | undefined,
+  learning: boolean,
 ) {
   if (message.role === "user") {
     return "You";
   }
   const agent = agents.find((a) => a.id === message.agentId);
   if (agent) {
-    return capitalize(agent.role);
+    return roleLabel(agent.role, learning);
   }
   const task = TASK_SPEAKERS.find(([command]) =>
     command.test(asked?.text.trim() ?? ""),
@@ -86,11 +89,12 @@ function MessageBubble({
   asked?: ChatMessage;
 }) {
   const mine = message.role === "user";
+  const learning = useLearning();
 
   return (
     <div className={clsx("flex flex-col gap-1", mine && "items-end")}>
       <span className="text-[11px] text-lm-muted">
-        {speaker(message, agents, asked)}
+        {speaker(message, agents, asked, learning)}
       </span>
       <div
         className={clsx(
@@ -119,12 +123,14 @@ function LiveRunBubble({
   run: LiveRun;
   onStop: () => void;
 }) {
+  const learning = useLearning();
+
   return (
     <div className="flex min-w-0 max-w-full flex-col gap-1.5 rounded-xl border border-lm-accent/40 bg-lm-tint-work px-3 py-2">
       <div className="flex items-center gap-2 text-[11px] text-lm-muted">
         <Spinner size="sm" />
         <span className="font-semibold text-lm-accent-ink">
-          {capitalize(run.info.role)}
+          {roleLabel(run.info.role, learning)}
         </span>
         {run.info.model && <span className="font-mono">{run.info.model}</span>}
         <span className="font-mono">{run.tokens.toLocaleString()} tok</span>
@@ -166,11 +172,13 @@ function OrphanRunBubble({
   run: RunInfo;
   onStop: () => void;
 }) {
+  const learning = useLearning();
+
   return (
     <div className="flex items-center gap-2 rounded-xl border border-lm-accent/40 bg-lm-tint-work px-3 py-2 text-[11px] text-lm-muted">
       <Spinner size="sm" />
       <span className="font-semibold text-lm-accent-ink">
-        {capitalize(run.role)}
+        {roleLabel(run.role, learning)}
       </span>
       <span>still running; its reply appears when it finishes</span>
       <Button
@@ -199,6 +207,7 @@ function AgentBar({
     role: CanvasAgent["role"];
     agent?: CanvasAgent;
   } | null>(null);
+  const learning = useLearning();
   const missing = ROLES.filter((role) => !agents.some((a) => a.role === role));
 
   return (
@@ -210,7 +219,7 @@ function AgentBar({
         >
           <button
             type="button"
-            aria-label={`${capitalize(agent.role)} settings`}
+            aria-label={`${roleLabel(agent.role, learning)} settings`}
             className="flex cursor-pointer items-center gap-1 rounded-full border-0 bg-transparent px-1.5 py-0.5 text-xs text-lm-ink hover:bg-lm-chip"
             onClick={() => setDialog({ role: agent.role, agent })}
           >
@@ -223,13 +232,13 @@ function AgentBar({
                   : "bg-lm-muted/50",
               )}
             />
-            {capitalize(agent.role)}
+            {roleLabel(agent.role, learning)}
             <span className="font-mono text-lm-muted">
               {agent.model ?? "default"}
             </span>
           </button>
           <CloseButton
-            aria-label={`Remove ${agent.role}`}
+            aria-label={`Remove ${roleLabel(agent.role, learning)}`}
             className="size-5"
             onPress={() => removeAgent.mutate(agent.id)}
           />
@@ -242,7 +251,7 @@ function AgentBar({
           variant="tertiary"
           onPress={() => setDialog({ role })}
         >
-          + {capitalize(role)}
+          + {roleLabel(role, learning)}
         </Button>
       ))}
       {dialog && (
@@ -267,6 +276,7 @@ export function ChatPanel({
   onCards: (nodes: CanvasNode[], edges: CanvasEdge[]) => void;
 }) {
   const { data: recent = [] } = useMessages(canvasId);
+  const learning = useLearning();
   const [older, setOlder] = useState<ChatMessage[]>([]);
   const [exhausted, setExhausted] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -288,6 +298,7 @@ export function ChatPanel({
     .filter(([by]) => !by || !attempts.has(by))
     .reduce((sum, [, count]) => sum + count, 0);
   const { data: agents = [] } = useAgents(canvasId);
+  const { data: preprints = [] } = usePreprints(canvasId);
   const abortRun = useAbortRun(canvasId);
   const { runs, orphans, error, send } = useChatRuns(canvasId, onCards);
   const setSend = useChatStore((state) => state.setSend);
@@ -428,8 +439,17 @@ export function ChatPanel({
       >
         {messages.length === 0 && running.size === 0 && (
           <p className="m-0 text-xs text-lm-muted">
-            Ask the Assistant anything, or add a Prover and send{" "}
-            <code>/prover goal</code>.
+            {learning ? (
+              <>
+                Ask the Assistant anything, or add a Mentor and send{" "}
+                <code>/mentor goal</code> to get your first tasks.
+              </>
+            ) : (
+              <>
+                Ask the Assistant anything, or add a Prover and send{" "}
+                <code>/prover goal</code>.
+              </>
+            )}
           </p>
         )}
         {hasMore && (
@@ -448,14 +468,16 @@ export function ChatPanel({
         )}
         {messages.map((message, index) => {
           const count = message.attemptId && archived.get(message.attemptId);
+          const asked = askedBy(messages, index);
 
           return (
             <div key={message.id} className="flex flex-col gap-2">
-              <MessageBubble
-                message={message}
-                agents={agents}
-                asked={askedBy(messages, index)}
-              />
+              <MessageBubble message={message} agents={agents} asked={asked} />
+              {message.role === "assistant" &&
+                asked &&
+                preprints.includes(asked.id) && (
+                  <PreprintFiles canvasId={canvasId} id={asked.id} />
+                )}
               {message.cards && message.cards.length > 0 && (
                 <CardsChanged canvasId={canvasId} ids={message.cards} />
               )}
@@ -469,17 +491,6 @@ export function ChatPanel({
             </div>
           );
         })}
-        {detail && running.size === 0 && messages.length > 0 && (
-          <NextSteps
-            canvasId={canvasId}
-            detail={detail}
-            messages={messages}
-            onSend={(text) => {
-              stick.current = true;
-              send(text, assistantModel);
-            }}
-          />
-        )}
         {orphans.map((run) => (
           <OrphanRunBubble
             key={run.runKey}
@@ -512,7 +523,11 @@ export function ChatPanel({
         <TextField aria-label="Message" value={draft} onChange={setDraft}>
           <TextArea
             rows={3}
-            placeholder="Message, /prover H1, /referee settled, /literature H1, /tidy or /reset"
+            placeholder={
+              learning
+                ? "Message, /mentor H1, /review T1, /review submitted, /tidy or /reset"
+                : "Message, /prover H1, /referee settled, /literature H1, /tidy or /reset"
+            }
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey) {
                 event.preventDefault();

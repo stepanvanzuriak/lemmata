@@ -5,6 +5,8 @@ import {
   type EdgeKind,
   type NodeKind,
 } from "shared";
+import { attackParent } from "../agents.js";
+import { restoreIfArchived } from "./archive.js";
 import { findCard } from "./find.js";
 import { validateCardLatex } from "./latex.js";
 import { unpassedChecks } from "./gating.js";
@@ -29,8 +31,20 @@ export const CREATABLE_KINDS = [
   "lean",
   "note",
   "memory",
-  "toolbox",
+  "task",
 ] as const satisfies readonly NodeKind[];
+
+/** What agents may add in a learning project: questions, pointers and tasks; the learner writes the routes and checks. */
+const LEARNING_KINDS = new Set<NodeKind>([
+  "statement",
+  "hypothesis",
+  "note",
+  "memory",
+  "task",
+]);
+
+/** Task fields only the learner writes. */
+const LEARNER_FIELDS = ["answer", "submittedAt"] as const;
 
 export type NewCard = Omit<CardFields, "agentId"> & {
   kind: (typeof CREATABLE_KINDS)[number];
@@ -42,13 +56,29 @@ const STATUSES: Partial<Record<NodeKind, string[]>> = {
   goal: ["open", "proved", "disproved"],
   hypothesis: ["open", "supported", "refuted"],
   attack: ["open", "worked", "failed"],
+  task: ["accepted", "needs-work"],
 };
+
+/** Statuses that record progress; moving to one stamps settledAt. A failed attack is not progress. */
+const SETTLED_STATUSES = new Set([
+  "proved",
+  "disproved",
+  "supported",
+  "refuted",
+  "worked",
+]);
 
 const nameOf = (card: CanvasNode) =>
   fieldsOf(card).label ?? `"${fieldsOf(card).title ?? card.id}"`;
 
-/** Hypotheses are H1, H2, ...; attacks are A1, A2, ... */
-function nextLabel(nodes: CanvasNode[], prefix: "H" | "A") {
+const LABEL_PREFIX: Partial<Record<NodeKind, string>> = {
+  hypothesis: "H",
+  attack: "A",
+  task: "T",
+};
+
+/** Hypotheses are H1, H2, ...; attacks are A1, A2, ...; tasks are T1, T2, ... */
+function nextLabel(nodes: CanvasNode[], prefix: string) {
   const pattern = new RegExp(`^${prefix}(\\d+)$`);
   const numbers = nodes
     .map((n) => Number(fieldsOf(n).label?.match(pattern)?.[1]))
@@ -74,6 +104,8 @@ export async function createCards(
   db: Db,
   run: RunContext,
   cards: NewCard[],
+  /** Collects explanations of adjustments made to the request, for the agent. */
+  notices: string[] = [],
 ): Promise<CanvasNode[]> {
   if (cards.length === 0 || cards.length > MAX_NEW_CARDS) {
     throw new ToolRefusal(
@@ -84,16 +116,50 @@ export async function createCards(
   // Validate the whole batch before writing any cards so a retry is safe.
   for (const card of cards) {
     validateCardLatex(card);
+
+    if (card.kind === "task" && !run.author.learning) {
+      throw new ToolRefusal(
+        "Task cards are for learning projects. Add a note for the user instead.",
+      );
+    }
+    if (run.author.learning && !LEARNING_KINDS.has(card.kind)) {
+      throw new ToolRefusal(
+        `In a learning project the learner writes ${card.kind} cards. Set a task that asks for it instead.`,
+      );
+    }
   }
 
   const detail = await loadDetail(db, run.canvasId);
   const nodes = [...detail.nodes];
+  const edges = [...detail.edges];
   const created: CanvasNode[] = [];
 
   for (const card of cards) {
-    const { kind, connectFrom, edgeKind, ...fields } = card;
+    const { kind, connectFrom, edgeKind, ...given } = card;
+    // A new task has no answer or review yet, whoever sends one.
+    const fields: Omit<CardFields, "agentId"> =
+      kind === "task"
+        ? {
+            ...given,
+            answer: undefined,
+            submittedAt: undefined,
+            review: undefined,
+            reviewedAt: undefined,
+          }
+        : given;
     const parentRef = connectFrom ?? run.target ?? "goal";
-    const parent = findCard({ nodes }, parentRef);
+    let parent = findCard({ nodes }, parentRef);
+    let redirected: CanvasNode | undefined;
+
+    // A sub-lemma serves the hypothesis, not one route to it: it hangs from the
+    // attack's hypothesis, so it outlives the attack if that fails.
+    if (kind === "hypothesis" && parent?.kind === "attack") {
+      const hypothesis = attackParent({ nodes, edges }, parent);
+      if (hypothesis) {
+        redirected = parent;
+        parent = hypothesis;
+      }
+    }
 
     if (!fields.title?.trim()) {
       throw new ToolRefusal("Every card needs a title.");
@@ -106,30 +172,32 @@ export async function createCards(
     if (
       kind === "attack" &&
       parent.kind === "hypothesis" &&
-      settleReady(parent, { nodes, edges: detail.edges })
+      settleReady(parent, { nodes, edges })
     ) {
       throw new ToolRefusal(
         `${nameOf(parent)} is ready to settle, so it takes no new attacks. Prove or refute it with update_card, or reopen a flawed part first.`,
       );
     }
-    if (kind === "toolbox" && nodes.some((node) => node.kind === "toolbox")) {
-      throw new ToolRefusal(
-        "This canvas already has a toolbox card. Update it instead.",
-      );
-    }
 
-    const labelled = kind === "hypothesis" || kind === "attack";
+    const prefix = LABEL_PREFIX[kind];
     const payload = withoutEmpty({
       ...fields,
-      label: labelled
-        ? (fields.label ?? nextLabel(nodes, kind === "attack" ? "A" : "H"))
-        : fields.label,
-      status: labelled ? "open" : undefined,
+      label: prefix ? (fields.label ?? nextLabel(nodes, prefix)) : fields.label,
+      status: kind === "task" ? "todo" : prefix ? "open" : undefined,
       agentId: run.author.agentId,
       author:
         fields.author ??
         run.author.role[0]!.toUpperCase() + run.author.role.slice(1),
     });
+    // Hanging new work from a hidden card brings it back.
+    if (await restoreIfArchived(db, parent)) {
+      const shown: CanvasNode = {
+        ...parent,
+        payload: { ...parent.payload, archived: null },
+      };
+      nodes[nodes.indexOf(parent)] = shown;
+      parent = shown;
+    }
     const row = await addNode(db, {
       canvasId: run.canvasId,
       kind,
@@ -143,14 +211,21 @@ export async function createCards(
     });
     const node = toCanvasNode(row);
 
-    await addEdge(db, {
-      canvasId: run.canvasId,
-      fromNode: parent.id,
-      toNode: node.id,
-      kind: edgeKind ?? defaultEdge(kind),
-    });
+    edges.push(
+      await addEdge(db, {
+        canvasId: run.canvasId,
+        fromNode: parent.id,
+        toNode: node.id,
+        kind: edgeKind ?? defaultEdge(kind),
+      }),
+    );
     nodes.push(node);
     created.push(node);
+    if (redirected) {
+      notices.push(
+        `Hypothesis "${fields.title}" hangs from ${nameOf(parent)}, the hypothesis of ${nameOf(redirected)}, not from the attack, so it stays open if the attack fails. Cite it on the attack by its label.`,
+      );
+    }
   }
 
   return created;
@@ -197,6 +272,46 @@ export async function updateCard(
       `You may only change the status, text and markdown of ${nameOf(card)}.`,
     );
   }
+  if (
+    right === "review" &&
+    keys.some((key) => !["status", "review"].includes(key))
+  ) {
+    throw new ToolRefusal(
+      `You may only change the status and review of ${nameOf(card)}.`,
+    );
+  }
+  if (keys.some((key) => (LEARNER_FIELDS as readonly string[]).includes(key))) {
+    throw new ToolRefusal(
+      `The answer on ${nameOf(card)} is the learner's to write. Put hints in a note connected to it.`,
+    );
+  }
+  if (
+    run.author.learning &&
+    patch.status !== undefined &&
+    card.kind !== "task"
+  ) {
+    throw new ToolRefusal(
+      `In a learning project the learner settles ${nameOf(card)}. Review their work, or set a task for what is missing.`,
+    );
+  }
+  if (card.kind === "task" && patch.status !== undefined) {
+    if (run.author.role !== "referee") {
+      throw new ToolRefusal(
+        `Only the Reviewer accepts tasks or sends them back. Add a note to ${nameOf(card)} instead.`,
+      );
+    }
+    if (fieldsOf(card).status !== "submitted") {
+      throw new ToolRefusal(
+        `${nameOf(card)} has not been submitted, so there is nothing to review yet.`,
+      );
+    }
+    if (!patch.review?.trim()) {
+      throw new ToolRefusal(
+        `Give a review with the status: a few sentences on what holds and what is missing.`,
+      );
+    }
+    patch.reviewedAt = new Date().toISOString();
+  }
   if (patch.status !== undefined) {
     const allowed = STATUSES[card.kind];
 
@@ -227,6 +342,18 @@ export async function updateCard(
     }
   }
 
-  const row = await updateNode(db, card.id, patch);
+  // Writing to a hidden card brings it back, so the change is visible.
+  if (isArchived(card)) {
+    patch.archived = null;
+  }
+  const settles =
+    patch.status !== undefined &&
+    SETTLED_STATUSES.has(patch.status) &&
+    patch.status !== fieldsOf(card).status;
+  const row = await updateNode(
+    db,
+    card.id,
+    settles ? { ...patch, settledAt: new Date().toISOString() } : patch,
+  );
   return toCanvasNode(row!);
 }

@@ -3,10 +3,9 @@ import { Button, Input, Label, Modal, TextField } from "@heroui/react";
 import type { CanvasAgent } from "shared";
 import { useAddAgent, useUpdateAgent } from "../../api/chat";
 import { ModelSelect } from "./ModelSelect";
+import { roleLabel, useLearning } from "../../lib/learning";
 
 type AgentRole = CanvasAgent["role"];
-
-const roleName = (role: string) => role[0]!.toUpperCase() + role.slice(1);
 
 function AgentForm({
   canvasId,
@@ -26,6 +25,8 @@ function AgentForm({
     agent?.tokenCap ? String(agent.tokenCap) : "",
   );
   const pending = addAgent.isPending || updateAgent.isPending;
+  const learning = useLearning();
+  const roleName = (name: string) => roleLabel(name, learning);
   const error = addAgent.error ?? updateAgent.error;
 
   const save = () => {
@@ -83,6 +84,9 @@ export function AgentDialog({
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
 }) {
+  const learning = useLearning();
+  const roleName = (name: string) => roleLabel(name, learning);
+
   return (
     <Modal.Backdrop isOpen={isOpen} onOpenChange={onOpenChange}>
       <Modal.Container size="sm">

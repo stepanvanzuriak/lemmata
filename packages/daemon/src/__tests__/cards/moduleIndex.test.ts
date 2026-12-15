@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { indexToolbox } from "../../cards/toolboxIndex.js";
+import { indexModule } from "../../cards/moduleIndex.js";
 
 it("outlines Python declarations without indexing strings, methods or nested functions", () => {
   const source = `import functools
@@ -22,7 +22,7 @@ async def fetch():
     return 2
 
 VALUE = 3`;
-  const entries = indexToolbox(source, "python");
+  const entries = indexModule(source, "python");
   expect(entries.map((e) => e.name)).toEqual(["square", "Box", "fetch"]);
   const read = (index: number) => {
     const e = entries[index]!;
@@ -64,7 +64,7 @@ end Inner
 instance : Inhabited Nat := ⟨0⟩
 end Tools
 def outside := 1`;
-  const entries = indexToolbox(source, "lean");
+  const entries = indexModule(source, "lean");
   expect(entries.map((e) => e.name)).toEqual([
     "Tools.identity",
     "Tools.text",
@@ -95,7 +95,7 @@ def example(
 
 def next_one():
     return 0`;
-  const entries = indexToolbox(source, "python");
+  const entries = indexModule(source, "python");
   expect(entries.map((e) => e.name)).toEqual(["example", "next_one"]);
   expect(entries[0]).toMatchObject({ startLine: 1, endLine: 7 });
 });

@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="276" viewBox="0 0 1120 276" role="img" aria-labelledby="title">
+  <title id="title">Lemmata</title>
+  <defs>
+    <pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="8" cy="8" r="1.1" fill="#343943"/>
+    </pattern>
+    <radialGradient id="glow">
+      <stop stop-color="#202e50"/>
+      <stop offset="1" stop-color="#121518" stop-opacity="0"/>
+    </radialGradient>
+    <g id="card">
+      <rect width="86" height="54" rx="6" fill="#191e25" stroke="currentColor" stroke-opacity=".52"/>
+      <rect width="86" height="54" rx="6" fill="currentColor" opacity=".07"/>
+      <circle cx="13" cy="14" r="3" fill="currentColor"/>
+      <path d="M23 14h25" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+      <path d="M12 28h61M12 38h42" stroke="#acb7ca" stroke-opacity=".52" stroke-width="3" stroke-linecap="round"/>
+    </g>
+    <g id="branch" fill="none" stroke-width="2">
+      <path d="M0 138H62Q76 138 76 124V69Q76 55 90 55H132M76 115V207Q76 221 90 221H132" stroke="#546580"/>
+      <path d="M76 138H258" stroke="#88a2ff"/>
+      <circle cx="76" cy="138" r="4" fill="#a8bcff"/>
+      <circle cx="258" cy="138" r="4" fill="#a8bcff"/>
+    </g>
+  </defs>
+  <rect width="1120" height="276" rx="20" fill="#111417"/>
+  <rect width="1120" height="276" rx="20" fill="url(#grid)"/>
+  <ellipse cx="560" cy="138" rx="445" ry="240" fill="url(#glow)"/>
+  <use href="#branch"/>
+  <use href="#branch" transform="translate(1120 0) scale(-1 1)"/>
+  <use href="#card" x="132" y="28" color="#a9b7d4"/>
+  <use href="#card" x="118" y="111" color="#9cb3ff"/>
+  <use href="#card" x="132" y="194" color="#efba71"/>
+  <use href="#card" x="902" y="28" color="#e9958c"/>
+  <use href="#card" x="916" y="111" color="#65d6ae"/>
+  <use href="#card" x="902" y="194" color="#a9b7d4"/>
+  <g transform="translate(311 93)">
+    <rect width="90" height="90" rx="21" fill="#365be3"/>
+    <g stroke="white" stroke-width="7" stroke-linecap="round" fill="none" transform="translate(45 45) skewX(-8)">
+      <circle r="27"/><path d="M-29 29L29 -29"/>
+    </g>
+  </g>
+  <text textLength="380" lengthAdjust="spacingAndGlyphs" x="425" y="173" font-family="Georgia, 'Times New Roman', serif" font-size="106" letter-spacing="-3" fill="#f5f5ef">Lemmata</text>
+</svg>

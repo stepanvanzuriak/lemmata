@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Outlet } from "react-router";
 import clsx from "clsx";
 import { Sidebar } from "./Sidebar";
@@ -6,6 +7,7 @@ import { Onboarding } from "../onboarding/Onboarding";
 import { useFullBleed } from "../../lib/hooks";
 
 export function AppShell() {
+  const [crumbSlot, setCrumbSlot] = useState<HTMLDivElement | null>(null);
   const fullBleed = useFullBleed();
 
   return (
@@ -23,7 +25,7 @@ export function AppShell() {
           fullBleed && "h-full",
         )}
       >
-        <NavBar />
+        <NavBar slotRef={setCrumbSlot} />
         <div
           className={
             fullBleed
@@ -31,7 +33,7 @@ export function AppShell() {
               : "box-border flex w-full flex-col px-4 pt-7 pb-10 sm:px-8"
           }
         >
-          <Outlet />
+          <Outlet context={crumbSlot} />
         </div>
       </main>
     </div>

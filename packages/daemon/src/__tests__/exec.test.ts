@@ -5,7 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import {
-  inlineLeanToolbox,
+  importsOf,
+  ModuleCycleError,
+  moduleClosure,
   MAX_OUTPUT,
   parseLeanOutput,
   runLean,
@@ -39,7 +41,9 @@ it("captures the exit code", async () => {
 });
 
 it("kills a process that passes its timeout", async () => {
-  const result = await runProcess("sleep", ["10"], { timeoutMs: 200 });
+  const result = await runProcess("sh", ["-c", "sleep 10 & wait"], {
+    timeoutMs: 200,
+  });
 
   expect(result.timedOut).toBe(true);
   expect(result.durationMs).toBeLessThan(2000);
@@ -61,6 +65,38 @@ it("drops secrets from an isolated environment", async () => {
 
   expect(open.stdout.trim()).toBe("leak");
   expect(isolated.stdout.trim()).toBe("");
+});
+
+it("stops a shell and its child when its signal aborts", async () => {
+  const controller = new AbortController();
+  // Force a separate child even when the shell optimizes the last command.
+  const running = runProcess("sh", ["-c", "echo up; sleep 10 & wait"], {
+    signal: controller.signal,
+  });
+
+  setTimeout(() => controller.abort(), 200);
+  const result = await running;
+
+  expect(result).toMatchObject({
+    stdout: "up\n",
+    stopped: true,
+    timedOut: false,
+  });
+  expect(result.durationMs).toBeLessThan(5000);
+});
+
+it("dumps the python stack before killing a card that timed out", async () => {
+  const result = await runPython(
+    "import time\ndef slow_part():\n    while True:\n        time.sleep(0.05)\nslow_part()",
+    python,
+    { timeoutMs: 500 },
+  );
+
+  expect(result.timedOut).toBe(true);
+  expect(result.stderr).toContain("most recent call first");
+  expect(result.stderr).toMatch(/File "<card>", line \d+ in slow_part/);
+  expect(result.stderr).not.toContain("lemmata-py-");
+  expect(result.stderr).not.toContain("<frozen runpy>");
 });
 
 it("runs python and reports stdout", async () => {
@@ -254,27 +290,150 @@ it.skipIf(!hasMatplotlib)("draws a real 3D surface", async () => {
   expect(readFileSync(join(outDir, "fig-1.png")).length).toBeGreaterThan(0);
 });
 
-it("lets a python card import the toolbox module", async () => {
+it("lets a python card import module cards, and modules import each other", async () => {
   const out = await runPython(
-    "import toolbox\nprint(toolbox.double(21))",
+    "import grid_tools as g\nprint(g.quad(5))",
     python,
     { isolated: true },
-    "def double(x):\n    return 2 * x\n",
+    [
+      {
+        name: "grid_tools",
+        source:
+          "from arith import double\ndef quad(x):\n    return double(double(x))\n",
+      },
+      { name: "arith", source: "def double(x):\n    return 2 * x\n" },
+      { name: "unused", source: "raise SystemExit('should not be imported')" },
+    ],
   );
 
-  expect(out.stdout.trim()).toBe("42");
+  expect(out.stdout.trim()).toBe("20");
 });
 
-it("inlines the lean toolbox and keeps card lines in place", () => {
-  const { source, offset } = inlineLeanToolbox(
-    "import Toolbox\nimport Mathlib.Tactic\n\ntheorem t : double 1 = 2 := rfl",
-    "import Mathlib.Data.Nat.Defs\ndef double (n : Nat) := 2 * n",
-  );
-  const lines = source.split("\n");
+it("finds the modules a card needs, dependencies first", () => {
+  const modules = [
+    { name: "Grid.Bounds", source: "import Grid.Basic\nimport Mathlib" },
+    { name: "Grid.Basic", source: "def x := 1" },
+    { name: "Other", source: "" },
+  ];
 
-  expect(lines[0]).toBe("import Mathlib.Data.Nat.Defs import Mathlib.Tactic");
-  expect(lines[offset + 3]).toBe("theorem t : double 1 = 2 := rfl");
+  expect(importsOf("import Mathlib.Tactic import Grid.Bounds", "lean")).toEqual(
+    ["Mathlib.Tactic", "Grid.Bounds"],
+  );
   expect(
-    inlineLeanToolbox("theorem a : True := trivial", "def x := 1"),
-  ).toEqual({ source: "theorem a : True := trivial", offset: 0 });
+    importsOf(
+      "import numpy as np, grid_tools\nfrom arith.sub import y\n  import os\nfrom . import z",
+      "python",
+    ),
+  ).toEqual(["numpy", "grid_tools", "os", "arith"]);
+  expect(
+    moduleClosure("import Grid.Bounds", "lean", modules).map((m) => m.name),
+  ).toEqual(["Grid.Basic", "Grid.Bounds"]);
+  expect(moduleClosure("import GridExtra", "lean", modules)).toEqual([]);
+  expect(() =>
+    moduleClosure("import A", "lean", [
+      { name: "A", source: "import B" },
+      { name: "B", source: "import A" },
+    ]),
+  ).toThrow(ModuleCycleError);
+  // Python resolves its own cycles at import time.
+  expect(
+    moduleClosure("import a", "python", [
+      { name: "a", source: "import b" },
+      { name: "b", source: "import a" },
+    ]).map((m) => m.name),
+  ).toEqual(["b", "a"]);
+});
+
+it("reports a lean import cycle without running anything", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "lemmata-lean-"));
+  const { report } = await runLean(
+    "import A\ntheorem t : True := trivial",
+    dir,
+    {},
+    { cmd: "false", args: [] },
+    [
+      { name: "A", source: "import B" },
+      { name: "B", source: "import A" },
+    ],
+  );
+
+  expect(report.diagnostics[0]!.message).toMatch(/cycle: A → B → A/);
+});
+
+it.skipIf(!hasLean)(
+  "imports compiled lean modules, through other modules, and builds each once",
+  async () => {
+    const dir = await mkdtemp(join(tmpdir(), "lemmata-lean-"));
+    const modules = [
+      {
+        name: "Arith.Double",
+        source: "def double (n : Nat) := 2 * n",
+      },
+      {
+        name: "Lemmas",
+        source:
+          "import Arith.Double\ntheorem dbl : double 1 = 2 := rfl\ntheorem bad : double 2 = 4 := sorry",
+      },
+    ];
+    const first = await runLean(
+      "import Lemmas\n\ntheorem t : double 1 = 2 := dbl",
+      dir,
+      {},
+      undefined,
+      modules,
+    );
+    const builds = await readdir(join(dir, "modules"));
+    const second = await runLean(
+      "import Lemmas\n\ntheorem u : double 2 = 4 := bad",
+      dir,
+      {},
+      undefined,
+      modules,
+    );
+
+    expect(first.output.exitCode).toBe(0);
+    expect(first.report.hasSorry).toBe(false);
+    expect(builds).toHaveLength(2);
+    expect(await readdir(join(dir, "modules"))).toEqual(builds);
+    expect(second.report.hasSorry).toBe(true);
+  },
+  120_000,
+);
+
+it.skipIf(!hasLean)(
+  "reports a broken lean module without checking the card",
+  async () => {
+    const dir = await mkdtemp(join(tmpdir(), "lemmata-lean-"));
+    const { report } = await runLean(
+      "import Broken\n\ntheorem t : True := trivial",
+      dir,
+      {},
+      undefined,
+      [{ name: "Broken", source: 'def x : Nat := "no"' }],
+    );
+
+    expect(report.diagnostics[0]).toMatchObject({ line: 1, severity: "error" });
+    expect(report.diagnostics[0]!.message).toMatch(/^\[module Broken 1:\d+\] /);
+  },
+  60_000,
+);
+
+it("stops a lean card that is waiting on a module build", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "lemmata-lean-"));
+  // Stands in for a slow module build; extra arguments go to sh unused.
+  const slowLean = { cmd: "sh", args: ["-c", "sleep 3", "lean"] };
+  const controller = new AbortController();
+  const started = Date.now();
+
+  setTimeout(() => controller.abort(), 100);
+  const { output } = await runLean(
+    "import StopTest\ntheorem t : True := trivial",
+    dir,
+    { signal: controller.signal },
+    slowLean,
+    [{ name: "StopTest", source: "def stopTest := 1" }],
+  );
+
+  expect(output.stopped).toBe(true);
+  expect(Date.now() - started).toBeLessThan(2000);
 });

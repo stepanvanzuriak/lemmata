@@ -129,6 +129,13 @@ const ATTACK_STATUS: Record<string, CardStatus> = {
   failed: { tone: "bad", label: "Failed" },
 };
 
+const TASK_STATUS: Record<string, CardStatus> = {
+  todo: { tone: "idle", label: "To do" },
+  submitted: { tone: "work", label: "In review" },
+  accepted: { tone: "ok", label: "Accepted" },
+  "needs-work": { tone: "warn", label: "Needs work" },
+};
+
 function readyStatus(node: CanvasNode, graph: CanvasGraph): CardStatus | null {
   const ready = settleReady(node, graph);
 
@@ -170,6 +177,8 @@ export function cardStatus(
     case "python":
     case "lean":
       return runStatus(node);
+    case "task":
+      return TASK_STATUS[status ?? "todo"] ?? TASK_STATUS.todo!;
     case "statement":
       return statementStatus(node, graph);
     case "literature":

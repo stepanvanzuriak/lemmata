@@ -41,8 +41,6 @@ it("accepts supported delimiters, prose, code examples and escaped dollars", () 
         "    $\\invalid",
       ].join("\n\n"),
       source: "$\\invalid",
-      python: "$\\invalid",
-      lean: "$\\invalid",
     }),
   ).not.toThrow();
 });

@@ -24,9 +24,19 @@ export function CodeCard({ node, status }: CardProps) {
           isPython ? "text-lm-teal-ink" : "text-lm-muted",
         )}
       >
-        <Header className="whitespace-nowrap">
-          {isPython ? "Python" : "Lean check"}
-        </Header>
+        <div className="flex min-w-0 items-center gap-2">
+          <Header className="whitespace-nowrap">
+            {isPython ? "Python" : p.module ? "Lean" : "Lean check"}
+          </Header>
+          {p.module && (
+            <span
+              title={`Other cards import it with: import ${p.module}`}
+              className="min-w-0 truncate rounded bg-lm-hair px-1.5 py-0.5 font-mono text-[10.5px] text-lm-ink2"
+            >
+              module {p.module}
+            </span>
+          )}
+        </div>
         {p.title && (
           <Markdown
             inline
