@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 344" width="960" height="344" role="img" aria-labelledby="title desc">
+  <title id="title">A proof in layers</title>
+  <desc id="desc">A four-by-four square of dots splits into L-shaped layers of one, three, five and seven dots. Each new layer extends the square by one row and one column.</desc>
+  <defs>
+    <linearGradient id="sky" x2="1" y2=".6">
+      <stop stop-color="#101830"/><stop offset="1" stop-color="#202e5d"/>
+    </linearGradient>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="12" cy="12" r="1" fill="#aabaff" opacity=".22"/>
+    </pattern>
+    <circle id="dot" r="12"/>
+  </defs>
+  <rect width="960" height="344" rx="22" fill="url(#sky)"/>
+  <rect width="960" height="344" rx="22" fill="url(#grid)"/>
+  <g font-family="Arial, sans-serif" fill="#f6f8ff">
+    <g transform="translate(49 52)">
+      <rect width="38" height="38" rx="9" fill="#4465f5"/>
+      <g stroke="white" stroke-width="3" fill="none" stroke-linecap="round">
+        <circle cx="19" cy="19" r="11"/><path d="M5 31L33 7"/>
+      </g>
+      <text x="52" y="28" font-size="26" font-weight="bold">Lemmata</text>
+    </g>
+    <text x="48" y="162" font-family="Georgia, serif" font-size="51">A proof in layers</text>
+    <text x="50" y="208" font-size="21" fill="#d0dcfa">Each odd number adds one new border.</text>
+    <g font-family="Georgia, serif" font-size="39" transform="translate(50 279)">
+      <text fill="#a6b7ff">1</text><text x="39">+</text>
+      <text x="81" fill="#6edfd2">3</text><text x="120">+</text>
+      <text x="162" fill="#ffc87b">5</text><text x="201">+</text>
+      <text x="243" fill="#fc96b2">7</text><text x="282">=</text><text x="326">4²</text>
+    </g>
+    <g transform="translate(610 76)">
+      <g fill="none" stroke-width="51" stroke-linejoin="round" stroke-linecap="round" opacity=".14">
+        <path stroke="#a6b7ff" d="M0 0h.1"/>
+        <path stroke="#6edfd2" d="M64 0V64H0"/>
+        <path stroke="#ffc87b" d="M128 0V128H0"/>
+        <path stroke="#fc96b2" d="M192 0V192H0"/>
+      </g>
+      <use href="#dot" fill="#a6b7ff"/>
+      <g fill="#6edfd2"><use href="#dot" x="64"/><use href="#dot" x="64" y="64"/><use href="#dot" y="64"/></g>
+      <g fill="#ffc87b"><use href="#dot" x="128"/><use href="#dot" x="128" y="64"/><use href="#dot" x="128" y="128"/><use href="#dot" x="64" y="128"/><use href="#dot" y="128"/></g>
+      <g fill="#fc96b2"><use href="#dot" x="192"/><use href="#dot" x="192" y="64"/><use href="#dot" x="192" y="128"/><use href="#dot" x="192" y="192"/><use href="#dot" x="128" y="192"/><use href="#dot" x="64" y="192"/><use href="#dot" y="192"/></g>
+    </g>
+  </g>
+</svg>

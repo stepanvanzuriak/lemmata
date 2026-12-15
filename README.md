@@ -1,44 +1,57 @@
 # Lemmata
 
-A local research canvas where AI agents work on problems with you. A problem is a **goal** on a canvas; a **Prover**
-agent splits it into **hypotheses** and proves or refutes them; a **Referee** checks the proofs. Everything lands on
-the canvas as cards: proofs, counterexamples and Python/Lean checks. It runs locally, in the browser
-or as a desktop app, using the Claude Code CLI for the agents.
+**A local research canvas for mathematics.** Work through a conjecture with AI agents, run Python experiments,
+check arguments in Lean and turn the connected cards into a draft paper.
+
+[Download the desktop app](https://github.com/stepanvanzuriak/lemmata/releases/latest) ·
+[Website](https://lemmata-app.vercel.app/) · [Quick start](#quick-start) · [Run from source](#development)
+
+![Four colored layers of 1, 3, 5 and 7 dots form a four-by-four square.](docs/images/odd-squares.svg)
+
+## Try a first proof
+
+Add a goal card with the question **Why do the first $n$ odd numbers add up to $n^2$?**
+
+1. **Ask the Prover.** Send `/prover goal` in chat. Try asking for a geometric argument like the one above.
+2. **Test the idea.** In a Python card, compare the running sums with the squares. Keep the output next to the
+   hypothesis so you can see what the examples establish.
+3. **Check the reasoning.** Ask the Referee to review the hypothesis with `/referee H1` (use its actual card ID).
+   A new row and column each have $n$ dots, but share a corner. That gives $2n-1$ new dots at every step.
+4. **Write it up.** Link the argument to the goal and send `/export` to draft a preprint. Review the draft and
+   download the LaTeX source or a standalone HTML page.
+
+<details>
+<summary><strong>See the research canvas in action · Erdős problem #588</strong></summary>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/canvas-dark.png">
-  <img alt="A Lemmata canvas for Erdős problem 588: a goal fans out into hypotheses and failed attack cards, next to a Toolbox card, a progress summary and the Prover explaining in the chat panel how it turned a statement into a new hypothesis." src="docs/images/canvas-light.png">
+  <img alt="Erdős problem 588 branches into hypotheses and unsuccessful approaches, with a progress summary and a discussion with the Prover alongside." src="docs/images/canvas-light.png">
 </picture>
 
-_A Prover (Claude Haiku) and a Referee (Codex) working on Erdős problem 588._
+An earlier version of the canvas with Claude Haiku as Prover and Codex as Referee.
 
-## What works today
+</details>
 
-- **Canvas:** goal, hypothesis, statement, note, Python and Lean cards with LaTeX, connected by typed edges
-  (depends on, tested by, used by, checked by, refuted by).
-- **Checks:** run Python and Lean cards locally and see the output on the card.
-- **Agents:** enable Claude Code and Codex independently in Settings, pick a model per Prover or Referee (including different providers), and send `/prover goal` or `/referee H1` from the chat
-  or from a card. Their cards appear on the canvas as they work.
-- **Literature:** add an arXiv paper as a card, fetch its source and let agents read it section by section.
-- **Progress:** hypothesis and goal statuses, plus a panel counting settled hypotheses, passed checks and referee issues.
-- **Research memory:** agents save dead ends and facts per project and read them at the start of every run; you can pin,
-  edit and add entries on the Memory page.
+## Quick start
 
-Plots, animations, exports and more toolkits are still to come. This is an early release: expect rough edges.
+[Download an installer](https://github.com/stepanvanzuriak/lemmata/releases/latest) for Linux, macOS or Windows.
+The desktop app starts its own daemon and stores projects in `~/Lemmata`. Set `LEMMATA_WORKSPACE` to choose another
+folder. See the [desktop guide](docs/desktop.md) for platform notes.
 
-## Install
+| To use             | Set up                                                                                                                                |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Prover and Referee | Sign in to Claude Code or Codex via its CLI, then enable it in Settings. You can choose a different provider and model for each role. |
+| Python cards       | Install [uv](https://docs.astral.sh/uv/).                                                                                             |
+| Lean cards         | Install [Lean 4](https://lean-lang.org/).                                                                                             |
 
-**Desktop app.** Download the installer for your system from the
-[latest release](https://github.com/stepanvanzuriak/lemmata/releases/latest). It starts its own daemon and keeps projects
-in `~/Lemmata` (set `LEMMATA_WORKSPACE` to use another folder). The first launch shows a short tour and checks which
-tools it can find. See [docs/desktop.md](docs/desktop.md) for platform notes.
+Projects live on your machine. Agent runs use your provider account and may send research content to that provider.
 
-**Agents need the [Claude Code](https://docs.claude.com/en/docs/claude-code) CLI**, signed in once with `claude`. Python
-checks use [uv](https://docs.astral.sh/uv/) and Lean checks use [Lean 4](https://lean-lang.org/); both are optional.
+## Working on a larger problem
 
-**From source** (browser): see [Development](#development).
-
-Website: https://lemmata-app.vercel.app/
+- **Map the argument.** Connect hypotheses, proofs, counterexamples and checks. Follow open tasks and review issues in the task and progress panels.
+- **Bring in the literature.** Add an arXiv paper as a card so agents can read its source section by section.
+- **Reuse your checks.** Give a Python or Lean card a module name to import it from other cards in the project.
+- **Keep track of dead ends.** Agents save findings and unsuccessful approaches in project memory. Pin, edit or add entries before the next run.
 
 ## Layout
 
@@ -47,7 +60,7 @@ Website: https://lemmata-app.vercel.app/
 | `apps/web`        | React UI (Vite, HeroUI, Tailwind)                               |
 | `packages/daemon` | local HTTP API (Hono), bound to `127.0.0.1` and token-protected |
 | `packages/core`   | SQLite data model and migrations (Drizzle ORM)                  |
-| `packages/runner` | agent adapters (Claude Code) and token accounting               |
+| `packages/runner` | agent adapters (Claude Code and Codex) and token accounting     |
 | `packages/shared` | types shared by the daemon and the web app                      |
 | `apps/desktop`    | Tauri app: bundles the daemon on Node and the built web app     |
 | `apps/site`       | the landing page (plain HTML and CSS, Vercel)                   |
@@ -77,7 +90,7 @@ request.
 
 ## Releasing
 
-Maintainers: see [docs/releasing.md](docs/releasing.md).
+Maintainers can follow [docs/releasing.md](docs/releasing.md).
 
 ## Security
 
