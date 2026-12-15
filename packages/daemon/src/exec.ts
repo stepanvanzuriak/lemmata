@@ -77,7 +77,10 @@ export function runProcess(
     let timedOut = false;
     let stopped = false;
 
+    // Descendants can keep the output pipes open after the shell exits.
+    const ownGroup = process.platform !== "win32";
     const child = spawn(cmd, args, {
+      detached: ownGroup,
       cwd,
       env: { ...(isolated ? isolatedEnv() : process.env), ...env },
       stdio: ["ignore", "pipe", "pipe"],
@@ -103,6 +106,21 @@ export function runProcess(
     child.stdout.on("data", collect("out"));
     child.stderr.on("data", collect("err"));
 
+    const forceKill = () => {
+      if (!ownGroup || !child.pid) {
+        child.kill("SIGKILL");
+        return;
+      }
+      try {
+        process.kill(-child.pid, "SIGKILL");
+      } catch (error) {
+        // The group may already have exited during the stack dump.
+        if ((error as NodeJS.ErrnoException).code !== "ESRCH") {
+          child.kill("SIGKILL");
+        }
+      }
+    };
+
     let killing = false;
     let killTimer: NodeJS.Timeout | undefined;
     const kill = () => {
@@ -111,9 +129,9 @@ export function runProcess(
       }
       killing = true;
       if (dumpSignal && child.kill(dumpSignal)) {
-        killTimer = setTimeout(() => child.kill("SIGKILL"), DUMP_GRACE_MS);
+        killTimer = setTimeout(forceKill, DUMP_GRACE_MS);
       } else {
-        child.kill("SIGKILL");
+        forceKill();
       }
     };
     const timer = setTimeout(() => {

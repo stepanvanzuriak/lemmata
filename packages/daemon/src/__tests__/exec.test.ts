@@ -41,7 +41,9 @@ it("captures the exit code", async () => {
 });
 
 it("kills a process that passes its timeout", async () => {
-  const result = await runProcess("sleep", ["10"], { timeoutMs: 200 });
+  const result = await runProcess("sh", ["-c", "sleep 10 & wait"], {
+    timeoutMs: 200,
+  });
 
   expect(result.timedOut).toBe(true);
   expect(result.durationMs).toBeLessThan(2000);
@@ -65,9 +67,10 @@ it("drops secrets from an isolated environment", async () => {
   expect(isolated.stdout.trim()).toBe("");
 });
 
-it("stops a process when its signal aborts", async () => {
+it("stops a shell and its child when its signal aborts", async () => {
   const controller = new AbortController();
-  const running = runProcess("sh", ["-c", "echo up; sleep 10"], {
+  // Force a separate child even when the shell optimizes the last command.
+  const running = runProcess("sh", ["-c", "echo up; sleep 10 & wait"], {
     signal: controller.signal,
   });
 
