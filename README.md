@@ -6,19 +6,20 @@ check arguments in Lean and turn the connected cards into a draft paper.
 [Download the desktop app](https://github.com/stepanvanzuriak/lemmata/releases/latest) ·
 [Website](https://lemmata-app.vercel.app/) · [Quick start](#quick-start) · [Run from source](#development)
 
-![Four colored layers of 1, 3, 5 and 7 dots form a four-by-four square.](docs/images/odd-squares.svg)
+![Erdős problem 588 on the canvas. Hypothesis H162 branches into a failed approach and a successful argument linked to a Lean check and Sarkar’s paper.](docs/images/erdos-588.svg)
 
-## Try a first proof
+### Inside the canvas · [Erdős #588](https://www.erdosproblems.com/588)
 
-Add a goal card with the question **Why do the first $n$ odd numbers add up to $n^2$?**
+Take $n$ points in the plane with at most $k$ on any line. For fixed $k \ge 4$, must the number of lines
+containing exactly $k$ points grow more slowly than $n^2$?
 
-1. **Ask the Prover.** Send `/prover goal` in chat. Try asking for a geometric argument like the one above.
-2. **Test the idea.** In a Python card, compare the running sums with the squares. Keep the output next to the
-   hypothesis so you can see what the examples establish.
-3. **Check the reasoning.** Ask the Referee to review the hypothesis with `/referee H1` (use its actual card ID).
-   A new row and column each have $n$ dots, but share a corner. That gives $2n-1$ new dots at every step.
-4. **Write it up.** Link the argument to the goal and send `/export` to draft a preprint. Review the draft and
-   download the LaTeX source or a standalone HTML page.
+Lemmata helped me identify the proof in [Neel Sarkar’s paper](https://arxiv.org/abs/2612.21250).
+The key move is to choose three points on each line, then swap one for a fourth. Applying Sarkar’s theorem
+to each selection gives two distinct cubic curves. Every surviving line passes through two of their shared
+points. There are at most nine such points, so at most **36 lines** survive.
+
+The diagram condenses seven cards from my project. I kept the failed approach alongside the one that worked.
+The Lean card checks that Sarkar’s bound implies hypothesis H162, taking the bound as a premise.
 
 <details>
 <summary><strong>See the research canvas in action · Erdős problem #588</strong></summary>

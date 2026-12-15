@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="444" viewBox="0 0 1120 444" role="img" aria-labelledby="title desc">
+  <title id="title">Erdős problem 588 in Lemmata</title>
+  <desc id="desc">The proved goal branches into a proof summary and hypothesis H162. One approach failed. The successful approach connects to a paper by Neel Sarkar and a Lean check that assumes the geometric bound.</desc>
+  <defs>
+    <pattern id="dots" width="14" height="14" patternUnits="userSpaceOnUse">
+      <circle cx="7" cy="7" r="1" fill="#34393f"/>
+    </pattern>
+    <style>
+      text {font: 19px Georgia, serif; fill: #f5f4ef}
+      .label {font: bold 14px monospace; letter-spacing: 1px; fill: #aabfff}
+      .meta {font: 16px Arial, sans-serif; fill: #c2cbd0}
+      .status {font: bold 14px Arial, sans-serif; fill: #80e0aa}
+      .card {fill: #192621; stroke: #43564d}
+    </style>
+  </defs>
+  <rect width="1120" height="444" rx="16" fill="#111316"/>
+  <rect width="1120" height="444" rx="16" fill="url(#dots)"/>
+  <g fill="none" stroke-width="2">
+    <path stroke="#828c9b" d="M270 222h10q12 0 12-12v-89q0-12 12-12h10 M562 329h10q12 0 12-12V121q0-12 12-12h10"/>
+    <path stroke="#50bca4" d="M270 222h10q12 0 12 12v83q0 12 12 12h10 M562 329h44 M830 329h10q12 0 12-12V121q0-12 12-12h10"/>
+    <path stroke="#e7ae62" stroke-dasharray="5 4" d="M830 329h44"/>
+  </g>
+  <g transform="translate(24 121)">
+    <rect class="card" width="246" height="202" rx="7"/>
+    <text class="label" x="18" y="29" style="fill:#c2cbd0">GOAL</text>
+    <text x="18" y="65" style="font-size:26px">Erdős #588</text>
+    <text x="18" y="99">How many lines can</text>
+    <text x="18" y="124">contain exactly k points</text>
+    <text x="18" y="149">if none contains more?</text>
+    <text class="status" x="18" y="183">✓ Proved</text>
+  </g>
+  <g transform="translate(314 27)">
+    <rect width="248" height="164" rx="7" fill="#1b1e23" stroke="#424851"/>
+    <text class="label" x="16" y="29" style="fill:#c2cbd0">PROOF SUMMARY</text>
+    <text x="16" y="63">Two distinct cubics</text>
+    <text x="16" y="88">share at most 9 points.</text>
+    <text class="meta" x="16" y="122">At most 36 lines survive</text>
+    <text class="meta" x="16" y="143">both selections.</text>
+  </g>
+  <g transform="translate(314 247)">
+    <rect class="card" width="248" height="164" rx="7"/>
+    <text class="label" x="16" y="29">H162 · HYPOTHESIS</text>
+    <text x="16" y="68">Dense blocks force a</text>
+    <text x="16" y="94">common collinear set</text>
+    <text class="status" x="16" y="141">● Supported</text>
+  </g>
+  <g transform="translate(606 27)">
+    <rect width="224" height="164" rx="7" fill="#2c1d1d" stroke="#58403e"/>
+    <text class="label" x="16" y="29">A460 · ATTACK</text>
+    <text x="16" y="68">Compare both</text>
+    <text x="16" y="94">interpolations</text>
+    <text class="status" style="fill:#ffa59b" x="16" y="141">× Failed</text>
+  </g>
+  <g transform="translate(606 247)">
+    <rect class="card" width="224" height="164" rx="7"/>
+    <text class="label" x="16" y="29">A462 · ATTACK</text>
+    <text x="16" y="68">Apply Sarkar’s</text>
+    <text x="16" y="94">theorem twice</text>
+    <text class="status" x="16" y="141">✓ Worked</text>
+  </g>
+  <g transform="translate(874 27)">
+    <rect class="card" width="222" height="164" rx="7"/>
+    <text class="label" x="16" y="29" style="fill:#c2cbd0">LEAN CHECK</text>
+    <text x="16" y="64">Sarkar’s bound</text>
+    <text x="16" y="90">implies H162</text>
+    <text class="status" x="16" y="141">✓ Passed</text>
+  </g>
+  <g transform="translate(874 247)">
+    <rect class="card" width="222" height="164" rx="7"/>
+    <text class="label" x="16" y="29" style="fill:#f4bd70">arXiv · 2612.21250</text>
+    <text x="16" y="60">Collinear triples,</text>
+    <text x="16" y="84">cubic curves, and</text>
+    <text x="16" y="108">long lines</text>
+    <text class="meta" x="16" y="141">Neel Sarkar</text>
+  </g>
+</svg>
