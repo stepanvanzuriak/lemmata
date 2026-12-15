@@ -109,12 +109,126 @@
             left after both selections. The original number of full lines is
             therefore <i>o</i>(<i>n</i>²).
           </p>
-          <h2>What the canvas checked</h2>
+          <h2 id="findings">The point that could move</h2>
           <p>
-            My canvas also contained a Lean check for a related question about
-            moving points vertically while preserving specified collinearities.
-            It took the geometric bound as a premise. The proof above relies on
-            Sarkar’s theorem, which that check did not formalize.
+            One of the most useful things I kept on the canvas was a false
+            conjecture. It came from a different route I tried before finding
+            Sarkar’s argument. I wanted to know whether a pattern of straight
+            lines forced all the points in it to lie on one cubic.
+          </p>
+          <p>
+            Imagine a square table with rows labelled by points A₀, A₁, … and
+            columns labelled by points B₀, B₁ and so on. In cell <i>(i, j)</i>,
+            draw the line from A<sub>i</sub>
+            to B<sub>j</sub>. It has to pass through a third point
+            C<sub>i+j</sub>. All the labelled points must be distinct, and each
+            cell must give a different line.
+          </p>
+          <p>
+            Look at C₂. It appears in cells (0, 2), (1, 1) and (2, 0). Now look
+            at C₀. Only (0, 0) uses it. I can slide C₀ along that one line
+            without breaking a single rule.
+          </p>
+          <figure class="diagram">
+            <svg
+              viewBox="0 0 360 220"
+              role="img"
+              aria-label="A straight line meets a cubic at C zero, A zero and B zero. Moving C zero along the line takes it off the curve."
+            >
+              <path
+                d="M36 203.6 L324 16.4"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+              />
+              <path
+                d="M60 188 C140 32 220 188 300 32"
+                fill="none"
+                stroke="var(--accent)"
+                stroke-width="3"
+              />
+              <g fill="currentColor">
+                <circle cx="180" cy="110" r="5" />
+                <circle cx="300" cy="32" r="5" />
+                <text x="175" y="139">A₀</text>
+                <text x="312" y="48">B₀</text>
+                <text x="26" y="181">C₀</text>
+              </g>
+              <circle
+                cx="60"
+                cy="188"
+                r="5"
+                fill="var(--surface)"
+                stroke="currentColor"
+                stroke-width="2"
+              />
+              <g fill="var(--accent)">
+                <circle cx="120" cy="149" r="6" />
+                <text x="119" y="175">C₀′</text>
+              </g>
+            </svg>
+            <figcaption>
+              One cell in isolation. The open dot is the original point. The
+              replacement stays on the line and leaves the cubic.
+            </figcaption>
+          </figure>
+          <p>
+            Could another cubic fit the new configuration? Start the points on
+            <i>y = x³</i>. In a three-by-three table, moving the corner leaves
+            ten points on the original curve. Substitute <i>y = x³</i> into any
+            proposed cubic equation. The resulting polynomial has degree at most
+            nine, so ten distinct roots force it to vanish identically. The only
+            possible cubic is the original one, and the moved point misses it.
+          </p>
+          <p>
+            I saved the
+            <a
+              href="https://github.com/stepanvanzuriak/lemmata/blob/main/research/erdos-588/findings/cubic-counterexample.md"
+              >construction and exact arithmetic check</a
+            >. The argument works for every square table of side at least three.
+            The script checks all 78 sizes from 3 through 80.
+          </p>
+          <h2>What survives without the corners?</h2>
+          <p>
+            The opposite corner has the same freedom. Once I left out those two
+            endpoints, the question became more interesting. The classical
+            Cayley–Bacharach theorem gives a rule for two cubics meeting in nine
+            distinct points. If another cubic contains eight of those points, it
+            must contain the ninth.
+          </p>
+          <p>
+            In an 18-by-18 table, the script found 6,936 configurations where
+            that rule applies. Starting from eleven points, it filled in 58 more
+            and reached all 69 inner points. The
+            <a
+              href="https://github.com/stepanvanzuriak/lemmata/blob/main/research/erdos-588/findings/inner-cubic-lemma.md"
+              >corrected argument</a
+            >
+            uses this computation for sizes 4 through 40. Python tracks which
+            points the rule reaches. The theorem supplies the geometry.
+          </p>
+          <h2>What Lean checked</h2>
+          <p>
+            In another part of the canvas, I fixed the horizontal positions of
+            the points and let them move vertically, keeping certain groups
+            collinear. Could I find the <em>same</em> group of <i>k</i> + 1
+            points that stayed on a line in every allowed arrangement, even if
+            the line itself changed?
+          </p>
+          <p>
+            One Lean proof shows that a carefully chosen arrangement reveals
+            every forced collinearity. The second proves that a sufficiently
+            dense collection of prescribed groups forces a common set, assuming
+            Sarkar’s geometric bound applies. That bound is an explicit input to
+            the proof. The Lean files leave Sarkar’s theorem itself
+            unformalized.
+          </p>
+          <p>
+            <a
+              href="https://github.com/stepanvanzuriak/lemmata/tree/main/research/erdos-588"
+              >Explore the research notes, run the Python experiments or check
+              the Lean proofs</a
+            >.
           </p>
           <a href="./">← Back to Lemmata</a>
         </article>

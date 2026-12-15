@@ -27,6 +27,10 @@ Projects live on your machine. Agent runs use your provider account and may send
 - **Reuse your checks.** Give a Python or Lean card a module name to import it from other cards in the project.
 - **Keep track of dead ends.** Agents save findings and unsuccessful approaches in project memory. Pin, edit or add entries before the next run.
 
+## Research examples
+
+Explore [reproducible research notes](research/README.md) with exact Python experiments, counterexamples and Lean proofs.
+
 ## Layout
 
 | Path              | Role                                                            |
