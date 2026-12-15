@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Two triples and 36 lines · Erdős #588 · Lemmata</title>
+    <meta
+      name="description"
+      content="How Lemmata helped me identify the proof of Erdős problem 588 in Neel Sarkar’s work on collinear triples."
+    />
+    <link rel="icon" href="favicon.svg" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="top">
+        <a class="brand" href="./"><img src="favicon.svg" alt="" />Lemmata</a>
+        <nav class="top" aria-label="Primary">
+          <a class="keep" href="./#how">How it works</a>
+        </nav>
+      </header>
+      <main>
+        <article>
+          <span class="eyebrow">Research notes · Erdős #588</span>
+          <h1>Two triples and <em>36 lines</em></h1>
+          <p class="byline">
+            Stepan Vanzuriak ·
+            <time datetime="2026-12-15">15 December 2026</time>
+          </p>
+          <p>
+            Put four points on a line and label them A, B, C and D. If you can
+            only study three at a time, which three should you pick?
+          </p>
+          <p>
+            Lemmata helped me identify the proof of
+            <a href="https://www.erdosproblems.com/588">Erdős problem #588</a>
+            in Neel Sarkar’s
+            <a href="https://arxiv.org/abs/2612.21250"
+              >Collinear triples, cubic curves, and long lines</a
+            >. The move that made Sarkar’s argument click for me was to pick
+            twice, keeping A and B both times.
+          </p>
+          <figure class="diagram">
+            <svg
+              viewBox="0 0 360 144"
+              role="img"
+              aria-label="First choose A, B and C. Then keep A and B and switch C for D."
+            >
+              <g stroke="currentColor"><path d="M20 46H340M20 105H340" /></g>
+              <g fill="currentColor" text-anchor="middle">
+                <text x="60" y="24">A</text>
+                <text x="140" y="24">B</text>
+                <text x="220" y="24">C</text>
+                <text x="300" y="24">D</text>
+              </g>
+              <g fill="var(--accent)" stroke="var(--accent)" stroke-width="2">
+                <circle cx="60" cy="46" r="8" />
+                <circle cx="140" cy="46" r="8" />
+                <circle cx="220" cy="46" r="8" />
+                <circle cx="300" cy="46" r="8" fill="var(--surface)" />
+                <circle cx="60" cy="105" r="8" />
+                <circle cx="140" cy="105" r="8" />
+                <circle cx="220" cy="105" r="8" fill="var(--surface)" />
+                <circle cx="300" cy="105" r="8" />
+              </g>
+            </svg>
+            <figcaption>
+              The same line, twice. The filled dots mark the chosen triples.
+            </figcaption>
+          </figure>
+          <h2>How many lines can we have?</h2>
+          <p>
+            Take <i>n</i> points in the real plane, with at most four on any
+            line. Each four-point line uses six distinct pairs. Since two points
+            determine a unique line, we get an upper bound of <i>n</i>(<i>n</i>
+            − 1)/12. That still grows quadratically.
+          </p>
+          <p>
+            Erdős asked whether the fraction of such lines relative to <i>n</i>²
+            tends to zero, for every fixed cap <i>k</i> ≥ 4 when counting lines
+            with exactly <i>k</i> points. The answer is yes. Even for a cap of
+            five, we can simply pick four of the five points on each full line
+            and run the same argument.
+          </p>
+          <h2>Why keep two points?</h2>
+          <p>
+            Suppose we could find at least <i>c</i> <i>n</i>² full lines for
+            some fixed positive <i>c</i> and arbitrarily large <i>n</i>. Choose
+            A, B and C on each. Sarkar’s theorem gives one irreducible cubic
+            curve containing all three chosen points on a positive fraction of
+            those lines.
+          </p>
+          <p>
+            On each surviving line, D must lie off that curve. A line can meet
+            an irreducible cubic in at most three points. Now choose A, B and D.
+            The lines are still distinct, so a second application of Sarkar’s
+            theorem gives a cubic containing these triples on at least
+            η<i>n</i>² lines for some fixed η &gt; 0.
+          </p>
+          <p>
+            The two cubics are different because of D. By Bézout’s theorem they
+            share at most nine points. Both A and B must be among those nine on
+            every surviving line. Keeping only A would let many lines pass
+            through it. Keeping B as well pins down the line.
+          </p>
+          <p class="equation">η<i>n</i>² ≤ 9 × 8 / 2 = 36</p>
+          <p>
+            That fails for large enough <i>n</i>. The 36 counts only the lines
+            left after both selections. The original number of full lines is
+            therefore <i>o</i>(<i>n</i>²).
+          </p>
+          <h2>What the canvas checked</h2>
+          <p>
+            My canvas also contained a Lean check for a related question about
+            moving points vertically while preserving specified collinearities.
+            It took the geometric bound as a premise. The proof above relies on
+            Sarkar’s theorem, which that check did not formalize.
+          </p>
+          <a href="./">← Back to Lemmata</a>
+        </article>
+      </main>
+    </div>
+  </body>
+</html>
