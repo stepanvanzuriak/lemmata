@@ -3,6 +3,7 @@ import { join } from "node:path";
 import {
   isoNow,
   listModules,
+  packagesOf,
   parsePayload,
   updateNode,
   type CanvasNode,
@@ -10,6 +11,7 @@ import {
 } from "core";
 import type { CardFigure, CardRun, RunOutput, Toolchain } from "shared";
 import {
+  moduleClosure,
   runLean,
   runPython,
   type LeanReport,
@@ -57,7 +59,6 @@ const isFigure = (f: Partial<CardFigure>): f is CardFigure =>
   (f.views == null ||
     (typeof f.views === "string" && FIGURE_FILE.test(f.views)));
 
-/** figures.json is written by the card's process, so only plain figure file names are trusted. */
 async function readFigures(dir: string): Promise<CardFigure[]> {
   try {
     const figures = JSON.parse(
@@ -69,7 +70,6 @@ async function readFigures(dir: string): Promise<CardFigure[]> {
   }
 }
 
-/** Deletes figure folders whose node no longer exists. */
 export async function pruneFigures(db: Db, workspaceDir: string) {
   const root = figuresRoot(workspaceDir);
   const folders = await readdir(root).catch(() => [] as string[]);
@@ -136,18 +136,32 @@ async function runPythonCard(
   nodeId: string,
   { toolchain, isolated, workspaceDir, signal }: RunCardOptions,
   modules: SourceModule[],
+  packages: string[],
 ): Promise<CardRun> {
   const outDir = figuresDir(workspaceDir, nodeId);
 
   await rm(outDir, { recursive: true, force: true });
   await mkdir(outDir, { recursive: true });
 
+  const chain = await toolchain;
+  const wanted = [
+    ...new Set([
+      ...packages,
+      ...moduleClosure(source, "python", modules).flatMap(
+        (m) => m.packages ?? [],
+      ),
+    ]),
+  ];
   const output = await runPython(
     source,
-    pythonCommand(await toolchain),
+    pythonCommand(chain, wanted),
     { cwd, isolated, outDir, signal },
     modules,
   );
+
+  if (!chain.uv && wanted.length > 0 && output.exitCode !== 0) {
+    output.stderr += `\nuv is not installed, so the card's packages were not installed: ${wanted.join(", ")}`;
+  }
   const figures = await readFigures(outDir);
 
   return {
@@ -192,7 +206,6 @@ async function runLeanCard(
 
 export type RunnableKind = "python" | "lean";
 
-/** The project's module cards of this language, with `drafts` in place of (or added to) the saved ones. */
 export async function projectModules(
   db: Db,
   canvasId: string,
@@ -202,21 +215,19 @@ export async function projectModules(
   const canvas = await db.query.canvas.findFirst({ where: { id: canvasId } });
   const saved = canvas ? await listModules(db, canvas.projectId, kind) : [];
   const drafted = new Set(drafts.map((d) => d.name));
+  const savedPackages = new Map(saved.map((m) => [m.name, m.packages]));
 
   return [
     ...saved
       .filter((m) => !drafted.has(m.name))
-      .map(({ name, source }) => ({ name, source })),
-    ...drafts,
+      .map(({ name, source, packages }) => ({ name, source, packages })),
+    ...drafts.map((d) => ({
+      ...d,
+      packages: d.packages ?? savedPackages.get(d.name),
+    })),
   ];
 }
 
-/**
- * Runs source the way a card on the canvas runs: project dir as cwd, and every
- * module card of the project importable by its module name (`drafts` replace
- * saved modules of the same name). Nothing is saved; python figures land in
- * `figuresDir(workspaceDir, figuresKey)`.
- */
 export async function runSource(
   db: Db,
   input: {
@@ -224,6 +235,7 @@ export async function runSource(
     kind: RunnableKind;
     source: string;
     figuresKey: string;
+    packages?: string[];
     drafts?: SourceModule[];
   },
   options: RunCardOptions,
@@ -237,7 +249,14 @@ export async function runSource(
   );
 
   return input.kind === "python"
-    ? runPythonCard(input.source, cwd, input.figuresKey, options, modules)
+    ? runPythonCard(
+        input.source,
+        cwd,
+        input.figuresKey,
+        options,
+        modules,
+        input.packages ?? [],
+      )
     : runLeanCard(input.source, cwd, options, modules);
 }
 
@@ -247,11 +266,11 @@ async function runCardNodeNow(
   options: RunCardOptions,
 ): Promise<CanvasNode | undefined> {
   if (options.signal?.aborted) {
-    // Stopped while it waited behind an earlier run of the same card.
     return db.query.canvasNode.findFirst({ where: { id: node.id } });
   }
 
-  const source = String(parsePayload(node.payload).source ?? "");
+  const payload = parsePayload(node.payload);
+  const source = String(payload.source ?? "");
 
   await updateNode(db, node.id, { runningSince: Date.now() });
 
@@ -263,6 +282,7 @@ async function runCardNodeNow(
         kind: node.kind as RunnableKind,
         source,
         figuresKey: node.id,
+        packages: packagesOf(payload),
       },
       options,
     );
@@ -277,7 +297,6 @@ async function runCardNodeNow(
 const queues = new Map<string, Promise<unknown>>();
 const stoppers = new Map<string, Set<AbortController>>();
 
-/** Stops the card's running run and drops its queued ones. Returns how many it stopped. */
 export function stopCardRun(nodeId: string): number {
   const controllers = stoppers.get(nodeId);
 
@@ -293,7 +312,6 @@ export function stopCardRun(nodeId: string): number {
 
 export const isCardRunning = (nodeId: string) => stoppers.has(nodeId);
 
-/** Runs of one card go one after another: they share a figures folder that each run empties first. */
 export function runCardNode(
   db: Db,
   node: CanvasNode,

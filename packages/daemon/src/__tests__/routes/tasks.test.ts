@@ -59,7 +59,6 @@ async function setup(step: Step) {
 
 const results: string[] = [];
 
-/** First run makes H1 and a note; later runs act on the prompt. */
 const script: Step = async (client, options) => {
   if (options.prompt === STUCK_NUDGE) {
     await callTool(client, "create_cards", {

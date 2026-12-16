@@ -7,7 +7,6 @@ import { Markdown } from "../../common/Markdown";
 import { KIND_LABELS } from "../kinds";
 import { Card, Header, StatusChip, type CardProps } from "./Card";
 
-/** The state of a branch's goal, read live from the canvas it points to. */
 function useBranchStatus(canvasId: string) {
   const { data } = useCanvas(canvasId);
   const goal = data?.nodes.find(({ kind }) => kind === "goal");

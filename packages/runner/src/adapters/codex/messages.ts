@@ -65,7 +65,6 @@ export function mapCodexLine(value: unknown): RunEvent[] {
     case "turn.completed": {
       const usage = object(value.usage) ? value.usage : {};
       const events: RunEvent[] = [];
-      // Codex counts cached tokens inside input_tokens.
       const cached = Number(usage.cached_input_tokens ?? 0);
       if (
         typeof usage.input_tokens === "number" ||

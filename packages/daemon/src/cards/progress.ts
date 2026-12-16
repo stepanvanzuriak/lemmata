@@ -22,7 +22,6 @@ export type ProgressInput = {
 const nameOf = (card: CanvasNode) =>
   fieldsOf(card).label ?? `"${fieldsOf(card).title ?? card.id}"`;
 
-/** Why a card cannot back an established result, or null when it can. */
 function evidenceProblem(card: CanvasNode, detail: CanvasDetail) {
   const { status } = fieldsOf(card);
 
@@ -48,12 +47,6 @@ function evidenceProblem(card: CanvasNode, detail: CanvasDetail) {
 
 const normalize = (text: string) => text.trim().toLowerCase();
 
-/**
- * Replaces the progress record of a hypothesis or attack. Every established item
- * must cite cards that establish it (passing checks, settled cards or papers), so
- * progress cannot be claimed in prose alone. advancedAt moves only when an
- * established item is new.
- */
 export async function setProgress(
   db: Db,
   run: RunContext,
@@ -142,11 +135,6 @@ export async function setProgress(
   return { card: toCanvasNode(row!), advanced, restored };
 }
 
-/**
- * Marks one step of a card's progress done for the user, or undoes that. A done
- * step leaves remaining and next; undoing puts it back in remaining. Agents'
- * later updates keep the user's marks.
- */
 export async function markStepDone(
   db: Db,
   id: string,
@@ -191,7 +179,6 @@ export async function markStepDone(
   return updated && toCanvasNode(updated);
 }
 
-/** The progress record as agents read it; brief gives one line. */
 export function describeProgress(
   progress: CardProgress,
   detail: Pick<CanvasDetail, "nodes">,

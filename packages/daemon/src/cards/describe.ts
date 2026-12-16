@@ -12,7 +12,6 @@ import { indexModule, type ModuleLanguage } from "./moduleIndex.js";
 import { fieldsOf, isArchived, isResolved, type Author } from "./types.js";
 
 const FULL_CHARS = 8_000;
-/** Per field in get_card; longer fields are read in pages with get_card field and offset. */
 export const PAGE_CHARS = 20_000;
 const PREAMBLE_CHARS = 4_000;
 const DETAIL_CHARS = 1_500;
@@ -25,7 +24,6 @@ export const clip = (text: string, max: number) =>
     ? `${text.slice(0, max)}... [${text.length - max} more chars]`
     : text;
 
-/** The fields get_card can page through. */
 export const PAGED_FIELDS = [
   "text",
   "markdown",
@@ -40,7 +38,6 @@ export type PagedField = (typeof PAGED_FIELDS)[number];
 const pageHint = (card: CanvasNode, field: PagedField, offset: number) =>
   `get_card ${card.id} with field "${field}" and offset ${offset} reads on`;
 
-/** A field cut at a page, with how to read the rest. */
 const clipPage = (card: CanvasNode, field: PagedField, text: string) =>
   text.length > PAGE_CHARS
     ? `${text.slice(0, PAGE_CHARS)}... [${text.length - PAGE_CHARS} more chars; ${pageHint(card, field, PAGE_CHARS)}]`
@@ -55,7 +52,6 @@ export function fieldValue(card: CanvasNode, field: PagedField) {
   return typeof value === "string" ? value : undefined;
 }
 
-/** One page of a long field, for get_card with field and offset. */
 export function describePage(
   card: CanvasNode,
   field: PagedField,
@@ -77,7 +73,6 @@ export function describePage(
 const nameOf = (card: CanvasNode) =>
   fieldsOf(card).label ?? `"${fieldsOf(card).title ?? card.id}"`;
 
-/** A long module is read by declaration: its preamble and an outline, with where to read more. */
 function moduleOutline(card: CanvasNode, source: string): string[] {
   const language = card.kind as ModuleLanguage;
   const entries = indexModule(source, language);
@@ -217,6 +212,7 @@ function describeCard(
     `"${p.title ?? ""}"`,
     status && `status: ${status.label}`,
     p.module && `module: ${p.module} (import ${p.module})`,
+    p.packages?.length && `packages: ${p.packages.join(", ")}`,
     p.tags?.length && `topics: ${p.tags.join(", ")}`,
     isResolved(card) && "resolved",
     `you may change: ${editRight(card, author)}`,
@@ -237,13 +233,11 @@ function describeCard(
   const lines = [head];
   const cut = (field: PagedField, text: string) =>
     level === "complete" ? clipPage(card, field, text) : clip(text, max);
-  // Source and run output are bulky; only the cards in focus carry them, get_card reads the rest.
   const bulky = level === "full" || level === "complete";
 
   if (p.text) {
     lines.push(`  text: ${cut("text", p.text)}`);
   }
-  // Before the markdown: a long body may be cut off by the agent's tool, its progress should not be.
   if (p.progress) {
     lines.push(...describeProgress(p.progress, detail, level === "brief"));
   }

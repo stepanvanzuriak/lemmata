@@ -11,7 +11,6 @@ import {
 
 const ID = /^[0-9A-Za-z_-]+$/;
 
-/** The .tex alone, or a zip of it with the figures it includes. */
 async function texDownload(dir: string) {
   const tex = new Uint8Array(await readFile(finalFile(dir, "tex")));
   const entries = await readdir(join(dir, "figures"), {

@@ -29,7 +29,6 @@ it("shows established results with their evidence, remaining steps and the next 
   expect(section.textContent).toContain("Established · 1");
   expect(section.textContent).toContain("Helper");
   expect(screen.getByTitle("check1").textContent).toBe("Rotation step");
-  // An evidence card that is not loaded falls back to a short id.
   expect(screen.getByTitle("gone").textContent).toBe("gone");
   expect(section.textContent).toContain("Remaining · 2");
   expect(section.textContent).toContain("Monotone tail limit");

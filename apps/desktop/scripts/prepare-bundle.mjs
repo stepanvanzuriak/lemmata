@@ -1,5 +1,3 @@
-// Builds everything the Tauri app ships: the web app, the daemon as one file, the native
-// database driver, the migrations and a Node binary to run it all.
 import { execFileSync } from "node:child_process";
 import {
   chmodSync,
@@ -21,7 +19,6 @@ const resources = join(tauri, "resources");
 const daemon = join(resources, "daemon");
 const windows = process.platform === "win32";
 
-/** Packages that cannot be bundled (native code); copied with their dependencies. */
 const NATIVE = ["@libsql/client"];
 
 const run = (command, args, options = {}) =>
@@ -66,7 +63,6 @@ const musl =
   process.platform === "linux" &&
   !process.report.getReport().header.glibcVersionRuntime;
 
-/** Whether a package applies to this machine (`os`/`cpu` fields, `-gnu`/`-musl` suffixes). */
 function fitsHost(name, { os, cpu }) {
   if (name.startsWith("@types/")) {
     return false;

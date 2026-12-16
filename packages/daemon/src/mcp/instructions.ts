@@ -19,7 +19,7 @@ Create cards for new statements, proofs or approaches (one card per approach; a 
 
 ${MODULE_INSTRUCTIONS}
 
-- Python: look up APIs with search_python.
+- Python: look up APIs with search_python. List PyPI packages beyond numpy, sympy, matplotlib and manim (scipy, networkx) in the card's packages field.
 - Lean: use import Mathlib or narrower imports. If Mathlib is unavailable, use core Lean and note the limitation. Search with search_lean before proving a lemma yourself. Try several phrasings, regex and exact statement search. Confirm the statement with mode check. Never guess names.
 
 ${CHECK_INSTRUCTIONS}

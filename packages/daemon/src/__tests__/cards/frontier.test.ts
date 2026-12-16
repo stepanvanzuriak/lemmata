@@ -52,7 +52,6 @@ it("stamps settledAt only when a card moves to a settled status", async () => {
   const at = fieldsOf(supported).settledAt;
   expect(at).toBeDefined();
 
-  // Editing a settled card keeps the time it was settled.
   const edited = await updateCard(db, run, "H2", {
     status: "supported",
     text: "now with details",
@@ -103,7 +102,6 @@ it("restarts the stall count after a reset, a review or archived progress", asyn
     ]),
   ).toBe(2);
 
-  // A settled card hidden by a reset still counts as progress.
   const [done] = await createCards(db, run, [
     { kind: "attack", title: "Done", connectFrom: "H1" },
   ]);
@@ -123,7 +121,6 @@ it("counts runs on an attack and enforces its budget on runs without progress", 
   const on = (ref: string, n: number, at = "9000-01-01") =>
     runs(n, `/prover ${ref} go on`, at);
 
-  // By label or id, but not runs from before the card existed (reused labels).
   expect(
     runsOn(attack, [
       ...on("A1", 1),
@@ -143,12 +140,10 @@ it("counts runs on an attack and enforces its budget on runs without progress", 
   expect(frontierContext(detail, attack, 0, stalled)).toContain(
     "Its run budget is spent",
   );
-  // A request with instructions of its own is not cut short by the budget.
   expect(frontierContext(detail, attack, 0, stalled, true)).not.toContain(
     "run budget",
   );
 
-  // A check that passed after those runs restarts the count.
   const [check] = await createCards(db, run, [
     { kind: "python", title: "helper", source: "", connectFrom: "A1" },
   ]);

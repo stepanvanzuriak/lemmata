@@ -7,7 +7,6 @@ type ModelPage = {
   nextCursor?: string | null;
 };
 
-/** Discover the installed CLI's picker catalog without starting an inference turn. */
 export function listCodexModels({
   command = "codex",
   commandArgs = [],
@@ -38,7 +37,6 @@ export function listCodexModels({
       lines.close();
       child.stdin.end();
       child.kill("SIGTERM");
-      // A misbehaving CLI must not leave a process behind after discovery.
       if (child.pid && child.exitCode === null && child.signalCode === null) {
         killTimer = setTimeout(() => child.kill("SIGKILL"), 2000);
         killTimer.unref();
@@ -85,7 +83,6 @@ export function listCodexModels({
       try {
         message = JSON.parse(line);
       } catch {
-        // Ignore plain CLI warnings on stdout.
         return;
       }
       if (!message || message.id !== requestId) {

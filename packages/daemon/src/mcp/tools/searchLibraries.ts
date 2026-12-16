@@ -25,13 +25,12 @@ import {
   searchPython,
 } from "../../search/pythonIndex.js";
 import { leanCommand, mathlibDir, mathlibInstalled } from "../../toolchain.js";
-import { guard, type RegisterTool } from "./shared.js";
+import { guard, packageList, type RegisterTool } from "./shared.js";
 
 const SKIPPED_PACKAGES = new Set(["Cli", "importGraph", "proofwidgets"]);
 
 let rootsCache: Promise<LeanRoot[]> | undefined;
 
-/** Resolved once Mathlib is installed; before that, looked up again each call. */
 function leanRoots(): Promise<LeanRoot[]> {
   rootsCache ??= findLeanRoots().then((roots) => {
     if (roots.length < 2) {
@@ -42,7 +41,6 @@ function leanRoots(): Promise<LeanRoot[]> {
   return rootsCache;
 }
 
-/** At most two Mathlib-importing Lean processes at once. */
 let running = 0;
 const waiting: (() => void)[] = [];
 
@@ -62,8 +60,6 @@ async function limited<T>(work: () => Promise<T>): Promise<T> {
 async function findLeanRoots(): Promise<LeanRoot[]> {
   const roots: LeanRoot[] = [];
   const packages = join(mathlibDir(), ".lake", "packages");
-  // From the Mathlib project, so the core sources match the pinned toolchain
-  // and elan skips its network lookup of a channel default.
   const prefix = await runProcess("lean", ["--print-prefix"], {
     cwd: mathlibInstalled() ? mathlibDir() : undefined,
     timeoutMs: 30_000,
@@ -84,11 +80,6 @@ async function findLeanRoots(): Promise<LeanRoot[]> {
 
 const GREP_LINE_CHARS = 240;
 
-/**
- * Scans the files off the main thread: the pattern comes from an agent, and one
- * that backtracks badly would otherwise block the daemon. Plain CommonJS, so it
- * runs the same from source and from the build.
- */
 const GREP_WORKER = `
 const { parentPort, workerData } = require("node:worker_threads");
 const { readFileSync } = require("node:fs");
@@ -111,7 +102,6 @@ for (const file of files) {
 parentPort.postMessage(lines);
 `;
 
-/** Source lines matching the pattern, as `Module:line: text`, stopping once `wanted` are found. */
 export function grepSources(
   files: { module: string; path: string }[],
   pattern: RegExp,
@@ -152,7 +142,6 @@ export function grepSources(
 const describe = (e: LeanEntry) =>
   `- ${e.kind} ${e.name} (${e.module}:${e.line})\n  ${e.signature}${e.doc ? `\n  -- ${e.doc.slice(0, 200)}` : ""}`;
 
-/** Runs a throwaway file through the same Lean (and Mathlib) the checks use. */
 async function runLeanSnippet(source: string, timeoutMs: number) {
   return limited(() => runLeanFile(source, timeoutMs));
 }
@@ -167,7 +156,6 @@ async function runLeanFile(source: string, timeoutMs: number) {
     await writeFile(file, source);
     const out = await runProcess(cmd, [...args, file], { cwd, timeoutMs });
 
-    // The file is deleted afterwards; keep agents from hunting for it.
     return out.timedOut
       ? `Timed out after ${timeoutMs / 1000}s.`
       : `${out.stdout}${out.stderr}`.replaceAll(file, "<query>").trim() ||
@@ -237,8 +225,6 @@ export const registerSearchLibraries: RegisterTool = (
     },
     ({ query, mode, kind, module, limit, offset }) =>
       guard(async () => {
-        // Checks run through `lake env lean` once Mathlib is set up, so that
-        // is enough even if the startup probe of `lean` failed.
         if (!(await toolchain).lean && !mathlibInstalled()) {
           throw new ToolRefusal("Lean is not installed on this machine.");
         }
@@ -388,7 +374,7 @@ export const registerSearchLibraries: RegisterTool = (
         "mode search (default): every query word must occur in a qualified name, signature or docstring; name matches rank first (`sympy ntheory factor`, `matplotlib 3d surface`, `numpy cumulative sum`).",
         "Names are where the code is defined (numpy._core.fromnumeric.cumulative_sum); users usually import them from the package root (numpy.cumulative_sum).",
         "mode doc: pass an exact dotted name (`sympy.ntheory.factor_.factorint`); returns the live signature and full docstring from the installed version.",
-        "25 results per page (use offset). Libraries beyond the defaults are searched only if installed in the check environment.",
+        '25 results per page (use offset). To search another PyPI package, name it in packages (it is installed for the search) and its import name in libs, e.g. packages ["scipy"], libs ["scipy"]; mode doc needs packages too. List the same packages on the card that uses them.',
       ].join(" "),
       inputSchema: {
         query: z.string().trim().min(1).max(500),
@@ -396,19 +382,27 @@ export const registerSearchLibraries: RegisterTool = (
         libs: z
           .array(z.string().regex(/^[A-Za-z_][\w]*$/))
           .max(20)
-          .optional(),
+          .optional()
+          .describe(
+            "Import names to search instead of the defaults, e.g. sklearn",
+          ),
+        packages: packageList
+          .optional()
+          .describe(
+            "PyPI packages to install for the search, e.g. scikit-learn",
+          ),
         kind: z.enum(["module", "class", "function", "method"]).optional(),
         limit: z.number().int().min(1).max(100).default(25),
         offset: z.number().int().min(0).default(0),
       },
     },
-    ({ query, mode, libs, kind, limit, offset }) =>
+    ({ query, mode, libs, packages, kind, limit, offset }) =>
       guard(async () => {
         const chain = await toolchain;
 
         if (mode === "doc") {
           try {
-            return await pythonDoc(chain, query);
+            return await pythonDoc(chain, query, packages);
           } catch (error) {
             throw new ToolRefusal(
               `No documentation for ${query}: ${error instanceof Error ? error.message : String(error)}`,
@@ -416,13 +410,15 @@ export const registerSearchLibraries: RegisterTool = (
           }
         }
 
-        const entries = await pythonIndex(chain, libs ?? DEFAULT_LIBS).catch(
-          (error: Error) => {
-            throw new ToolRefusal(
-              `Python search is unavailable: ${error.message}`,
-            );
-          },
-        );
+        const entries = await pythonIndex(
+          chain,
+          libs ?? DEFAULT_LIBS,
+          packages,
+        ).catch((error: Error) => {
+          throw new ToolRefusal(
+            `Python search is unavailable: ${error.message}`,
+          );
+        });
         const hits = searchPython(entries, query).filter(
           (h) => !kind || h.kind === kind,
         );

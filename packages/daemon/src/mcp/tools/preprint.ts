@@ -14,7 +14,6 @@ const format = z
   .enum(PREPRINT_FORMATS)
   .describe("tex: the whole LaTeX document. html: the content of <body>");
 
-/** Only an export run gets these; see hiddenTools. */
 export const registerPreprint: RegisterTool = (
   server,
   { run, detail, workspaceDir },

@@ -174,7 +174,6 @@ it("hides literature search and scratch code from learning runs", () => {
   expect(hiddenTools({ canvasId: "c", author: reviewer })).not.toContain(
     "search_lean",
   );
-  // Outside a learning project only the export run's tools are hidden.
   expect(
     [...hiddenTools({ canvasId: "c", author: { role: "prover" } })].sort(),
   ).toEqual([

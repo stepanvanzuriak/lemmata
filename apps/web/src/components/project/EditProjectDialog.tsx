@@ -50,11 +50,7 @@ function EditProjectForm({
         <Button variant="tertiary" slot="close">
           Cancel
         </Button>
-        <Button
-          type="submit"
-          form={FORM_ID}
-          // isPending={createProject.isPending}
-        >
+        <Button type="submit" form={FORM_ID}>
           Edit project
         </Button>
       </Modal.Footer>

@@ -30,8 +30,6 @@ export const DEFAULT_LIBS = [
   "operator",
 ];
 
-// Static scan: reads source and stub files without importing anything, so a
-// large library is searched in full and no module code runs.
 const INDEX_SCRIPT = `
 import ast, importlib.util, json, os, sys
 
@@ -128,8 +126,9 @@ function run(
   script: string,
   args: string[],
   max: number,
+  packages: string[],
 ) {
-  const { cmd, args: base } = pythonCommand(toolchain);
+  const { cmd, args: base } = pythonCommand(toolchain, packages);
 
   return new Promise<string>((done, fail) => {
     execFile(
@@ -144,26 +143,35 @@ function run(
   });
 }
 
-// One scan per library set; callers asking for the same set share it.
 const cached = new Map<string, Promise<PythonEntry[]>>();
 
-export function pythonIndex(toolchain: Toolchain, libs: string[]) {
-  const key = [...libs].sort().join(",");
+export function pythonIndex(
+  toolchain: Toolchain,
+  libs: string[],
+  packages: string[] = [],
+) {
+  const key = JSON.stringify([[...libs].sort(), [...packages].sort()]);
   let entries = cached.get(key);
 
   if (!entries) {
-    entries = run(toolchain, INDEX_SCRIPT, libs, 512 * 1024 * 1024).then(
-      (out) => JSON.parse(out) as PythonEntry[],
-    );
+    entries = run(
+      toolchain,
+      INDEX_SCRIPT,
+      libs,
+      512 * 1024 * 1024,
+      packages,
+    ).then((out) => JSON.parse(out) as PythonEntry[]);
     cached.set(key, entries);
     entries.catch(() => cached.delete(key));
   }
   return entries;
 }
 
-/** The live signature and full docstring, from the importable object. */
-export const pythonDoc = (toolchain: Toolchain, name: string) =>
-  run(toolchain, DOC_SCRIPT, [name], 8 * 1024 * 1024);
+export const pythonDoc = (
+  toolchain: Toolchain,
+  name: string,
+  packages: string[] = [],
+) => run(toolchain, DOC_SCRIPT, [name], 8 * 1024 * 1024, packages);
 
 const words = (text: string) =>
   text
@@ -209,7 +217,6 @@ export function searchPython(entries: PythonEntry[], query: string) {
     } else if (name.endsWith(`.${exact}`)) {
       score += 50;
     }
-    // Private modules and names rank below the public API.
     if (/(^|\.)_[^_]/.test(entry.name)) {
       score -= 8;
     }

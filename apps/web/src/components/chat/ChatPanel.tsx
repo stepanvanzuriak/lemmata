@@ -293,7 +293,6 @@ export function ChatPanel({
   const { data: detail } = useCanvas(canvasId);
   const archived = archivedByRun(detail?.nodes ?? []);
   const attempts = new Set(messages.map((m) => m.attemptId));
-  // Archived by hand, or by a run whose reply is no longer in the chat.
   const unclaimed = [...archived]
     .filter(([by]) => !by || !attempts.has(by))
     .reduce((sum, [, count]) => sum + count, 0);
@@ -334,7 +333,6 @@ export function ChatPanel({
 
       setOlder((list) => [...page, ...list]);
       setExhausted(page.length < MESSAGE_PAGE);
-      // Keep the message the user was reading in place.
       requestAnimationFrame(() => {
         if (el) {
           el.scrollTop += el.scrollHeight - height;

@@ -10,8 +10,6 @@ export type ModuleEntry = {
   context: string[];
 };
 
-// Mask comments and strings without changing line positions. This is a source
-// outline, not a parser or a proof of each declaration's independence.
 function maskSource(source: string, language: ModuleLanguage) {
   let result = "";
   let quote = "";
@@ -111,7 +109,6 @@ export function indexModule(
         }
       }
       pythonBackslash = line.trimEnd().endsWith("\\");
-      // Methods and nested functions stay within their containing declaration.
       if (continued || /^\s/.test(line)) {
         continue;
       }
@@ -164,7 +161,6 @@ export function indexModule(
       scopes.pop();
     } else if (match) {
       const localName = match[2]!;
-      // Anonymous instances have no retrievable declaration name.
       if (match[1] !== "instance" || ![":", "where"].includes(localName)) {
         const namespace = scopes.filter((s) => s.namespace).map((s) => s.name);
         active = {

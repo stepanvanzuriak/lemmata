@@ -1,7 +1,3 @@
-// Keeps every place that carries the app version in step.
-//   node scripts/version.mjs                 check that all versions agree
-//   node scripts/version.mjs check v0.2.0    check they equal 0.2.0 (a tag works too)
-//   node scripts/version.mjs set 0.2.0       write 0.2.0 everywhere
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,7 +12,6 @@ const json = (file) => ({
     text.replace(/("version":\s*")[^"]+(")/, `$1${version}$2`),
 });
 
-/** Every file with a version, and how to read and rewrite it. */
 const targets = [
   json("package.json"),
   json("apps/desktop/package.json"),

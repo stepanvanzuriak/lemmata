@@ -2,7 +2,6 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { join, relative } from "node:path";
 
 export type LeanEntry = {
-  /** Fully qualified name as declared (namespaces applied). */
   name: string;
   kind: string;
   module: string;
@@ -16,15 +15,12 @@ export type LeanModule = { module: string; doc: string };
 
 export type LeanIndex = {
   modules: LeanModule[];
-  /** Per file: module name and path on disk. */
   files: { module: string; path: string }[];
   names: string[];
   kinds: Uint8Array;
   fileOf: Uint32Array;
   lines: Uint32Array;
-  /** Byte offsets of each entry's search text in `corpus`; one extra at the end. */
   offsets: Uint32Array;
-  /** Lowercase search text of every entry, one UTF-8 buffer scanned natively. */
   corpus: Buffer;
 };
 
@@ -67,7 +63,6 @@ async function leanFiles(dir: string): Promise<string[]> {
   return found;
 }
 
-/** The text of the doc comment that ends just above line `end`, or "". */
 function docBefore(lines: string[], end: number) {
   let i = end - 1;
 
@@ -148,7 +143,6 @@ export function parseLeanFile(source: string, module: string, file = "") {
         .trim()
         .slice(0, 400);
     }
-    // Skip block comments so commented-out code is not indexed.
     if (inBlock) {
       if (line.includes("-/")) {
         inBlock = false;
@@ -169,12 +163,7 @@ export function parseLeanFile(source: string, module: string, file = "") {
       continue;
     }
     if (SECTION.test(line)) {
-      const named = line.match(/section\s+(\S+)/);
-
       scopes.push({ name: null });
-      if (named) {
-        // Named sections are closed by `end Name`; treat them as anonymous.
-      }
       continue;
     }
 
@@ -240,12 +229,6 @@ const words = (text: string) =>
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean);
 
-/**
- * Compact on purpose: the full signatures and docstrings of ~300k Mathlib
- * declarations are only searched, never kept as strings. They live in one
- * lowercase buffer (name, name words, signature, doc, module per entry) and
- * are re-read from the source files for the few hits that get shown.
- */
 export async function buildLeanIndex(roots: LeanRoot[]): Promise<LeanIndex> {
   const files: LeanIndex["files"] = [];
 
@@ -310,7 +293,6 @@ export async function buildLeanIndex(roots: LeanRoot[]): Promise<LeanIndex> {
 
 let cached: { key: string; index: Promise<LeanIndex> } | undefined;
 
-/** Built once per set of roots and reused until the installed libraries change. */
 export async function leanIndex(roots: LeanRoot[]): Promise<LeanIndex> {
   const stamps = await Promise.all(
     roots.map((r) =>
@@ -331,7 +313,6 @@ export type LeanHit = { id: number; score: number };
 
 export const entryCount = (index: LeanIndex) => index.names.length;
 
-/** The entry whose text contains byte `position`. */
 function entryAt(index: LeanIndex, position: number) {
   let low = 0;
   let high = index.names.length - 1;
@@ -348,7 +329,6 @@ function entryAt(index: LeanIndex, position: number) {
   return low;
 }
 
-/** `[name, name words, signature, doc, module]`, lowercase. */
 const fieldsOf = (index: LeanIndex, id: number) =>
   index.corpus
     .toString("utf8", index.offsets[id], index.offsets[id + 1])
@@ -363,7 +343,6 @@ function rank(hits: LeanHit[], index: LeanIndex) {
   );
 }
 
-/** Every query word must appear; name matches outrank signature and doc matches. */
 export function searchEntries(index: LeanIndex, query: string): LeanHit[] {
   const wanted = words(query);
   const exact = query.trim().toLowerCase();
@@ -372,8 +351,6 @@ export function searchEntries(index: LeanIndex, query: string): LeanHit[] {
     return [];
   }
 
-  // Scan the whole corpus natively for the longest (rarest) word, then check
-  // the rest on just those entries.
   const anchor = wanted.reduce((a, b) => (b.length > a.length ? b : a));
   const hits: LeanHit[] = [];
   let position = index.corpus.indexOf(anchor);
@@ -410,7 +387,6 @@ export function searchEntries(index: LeanIndex, query: string): LeanHit[] {
   return rank(hits, index);
 }
 
-/** Names are matched as written; signatures from their lowercase text. */
 export function searchRegex(index: LeanIndex, pattern: RegExp): LeanHit[] {
   const loose = new RegExp(
     pattern.source,
@@ -447,7 +423,6 @@ export function searchModules(index: LeanIndex, query: string) {
   });
 }
 
-/** Full declarations (signature, doc) for the hits being shown, read from disk. */
 export async function describeHits(
   index: LeanIndex,
   ids: number[],

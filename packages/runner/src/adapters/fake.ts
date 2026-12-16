@@ -5,7 +5,6 @@ import type {
   StartOptions,
 } from "../runner.js";
 
-/** Replays a fixed script of events; records the options of every start. */
 export class FakeAdapter implements AgentAdapter {
   readonly name = "fake";
   readonly models = [];

@@ -1,4 +1,4 @@
-import { addEdge, addNode, updateNode, type Db } from "core";
+import { addEdge, addNode, assertPackages, updateNode, type Db } from "core";
 import {
   settleReady,
   type CanvasNode,
@@ -34,7 +34,6 @@ export const CREATABLE_KINDS = [
   "task",
 ] as const satisfies readonly NodeKind[];
 
-/** What agents may add in a learning project: questions, pointers and tasks; the learner writes the routes and checks. */
 const LEARNING_KINDS = new Set<NodeKind>([
   "statement",
   "hypothesis",
@@ -43,7 +42,6 @@ const LEARNING_KINDS = new Set<NodeKind>([
   "task",
 ]);
 
-/** Task fields only the learner writes. */
 const LEARNER_FIELDS = ["answer", "submittedAt"] as const;
 
 export type NewCard = Omit<CardFields, "agentId"> & {
@@ -59,7 +57,6 @@ const STATUSES: Partial<Record<NodeKind, string[]>> = {
   task: ["accepted", "needs-work"],
 };
 
-/** Statuses that record progress; moving to one stamps settledAt. A failed attack is not progress. */
 const SETTLED_STATUSES = new Set([
   "proved",
   "disproved",
@@ -77,7 +74,6 @@ const LABEL_PREFIX: Partial<Record<NodeKind, string>> = {
   task: "T",
 };
 
-/** Hypotheses are H1, H2, ...; attacks are A1, A2, ...; tasks are T1, T2, ... */
 function nextLabel(nodes: CanvasNode[], prefix: string) {
   const pattern = new RegExp(`^${prefix}(\\d+)$`);
   const numbers = nodes
@@ -104,7 +100,6 @@ export async function createCards(
   db: Db,
   run: RunContext,
   cards: NewCard[],
-  /** Collects explanations of adjustments made to the request, for the agent. */
   notices: string[] = [],
 ): Promise<CanvasNode[]> {
   if (cards.length === 0 || cards.length > MAX_NEW_CARDS) {
@@ -113,9 +108,9 @@ export async function createCards(
     );
   }
 
-  // Validate the whole batch before writing any cards so a retry is safe.
   for (const card of cards) {
     validateCardLatex(card);
+    assertPackages(card.kind, card.packages);
 
     if (card.kind === "task" && !run.author.learning) {
       throw new ToolRefusal(
@@ -136,7 +131,6 @@ export async function createCards(
 
   for (const card of cards) {
     const { kind, connectFrom, edgeKind, ...given } = card;
-    // A new task has no answer or review yet, whoever sends one.
     const fields: Omit<CardFields, "agentId"> =
       kind === "task"
         ? {
@@ -151,8 +145,6 @@ export async function createCards(
     let parent = findCard({ nodes }, parentRef);
     let redirected: CanvasNode | undefined;
 
-    // A sub-lemma serves the hypothesis, not one route to it: it hangs from the
-    // attack's hypothesis, so it outlives the attack if that fails.
     if (kind === "hypothesis" && parent?.kind === "attack") {
       const hypothesis = attackParent({ nodes, edges }, parent);
       if (hypothesis) {
@@ -189,7 +181,6 @@ export async function createCards(
         fields.author ??
         run.author.role[0]!.toUpperCase() + run.author.role.slice(1),
     });
-    // Hanging new work from a hidden card brings it back.
     if (await restoreIfArchived(db, parent)) {
       const shown: CanvasNode = {
         ...parent,
@@ -251,7 +242,6 @@ export async function updateCard(
     throw new ToolRefusal("Nothing to change: pass at least one field.");
   }
 
-  // Only the fields being written: old cards with bad math stay editable.
   validateCardLatex(patch);
 
   const right = editRight(card, run.author);
@@ -342,7 +332,6 @@ export async function updateCard(
     }
   }
 
-  // Writing to a hidden card brings it back, so the change is visible.
   if (isArchived(card)) {
     patch.archived = null;
   }

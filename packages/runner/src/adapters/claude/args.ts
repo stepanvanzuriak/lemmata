@@ -2,7 +2,6 @@ import { MCP_TOOL_TIMEOUT_MS, type StartOptions } from "../../runner.js";
 
 const DEFAULT_TOOLS = ["Read", "Glob", "Grep"];
 
-/** `claude -p` flags for one run. */
 export function claudeArgs(options: StartOptions) {
   const permissions = options.permissions ?? { mode: "default" };
   const args = [
@@ -34,7 +33,6 @@ export function claudeArgs(options: StartOptions) {
     args.push("--append-system-prompt", options.systemPromptAddendum);
   }
   if (options.mcpServers) {
-    // Keeps the user's global MCP servers out: their schemas cost tens of thousands of tokens per turn.
     args.push(
       "--strict-mcp-config",
       "--mcp-config",
@@ -42,7 +40,6 @@ export function claudeArgs(options: StartOptions) {
       "--tools",
       ...DEFAULT_TOOLS,
     );
-    // Claude Code otherwise hides MCP tool descriptions behind ToolSearch.
     env.ENABLE_TOOL_SEARCH = "false";
     env.MCP_TOOL_TIMEOUT = String(MCP_TOOL_TIMEOUT_MS);
   }

@@ -48,19 +48,14 @@ import { readSettings } from "./routes/settings.js";
 
 export const DEFAULT_MAX_TOKENS = 1_000_000;
 
-/** Model turns per run; every turn re-reads the whole context, so long tool loops cost the most. */
 export const MAX_TURNS = 30;
 
-/** The referee reads and writes a few notes; longer loops only re-read context. */
 const ROLE_MAX_TURNS: Partial<Record<string, number>> = { referee: 12 };
 
-/** An export reads every card and writes two whole documents, so it runs until it is done or stopped. */
 const UNCAPPED_ROLES = new Set<string>(["export"]);
 
-/** Claude's prompt cache lives an hour; resuming an older session re-writes its whole history. */
 const CLAUDE_RESUME_WINDOW_MS = 55 * 60_000;
 
-/** These roles start fresh each run: the canvas holds their state, and a resumed session only piles up old canvas dumps. */
 const FRESH_ROLES = new Set<string>(["prover", "referee"]);
 
 export type ChatDeps = ToolDeps & {
@@ -93,11 +88,9 @@ export function abortRuns(canvasId: string, runKey?: string): number {
   return count;
 }
 
-/** Sent once, in the same session, when a prover run ends without touching the canvas. */
 export const STUCK_NUDGE =
   "You changed nothing on the canvas. Record what you learned on the target card: the exact obstruction and the most promising next step. Add a new card only if it is a concrete check or a sub-lemma that is clearly easier than the target; do not add one just to show progress. Then reply in two sentences.";
 
-/** Sent once, in the same session, when an export run ends before finish_preprint accepted the files. */
 export const UNFINISHED_NUDGE =
   "The preprint is not finished: finish_preprint has not accepted it yet. Continue from the drafts (read_preprint shows them), fix what finish_preprint reports, and stop only when it succeeds.";
 
@@ -247,7 +240,6 @@ export async function startChat(
       }
     };
 
-    /** Archive previous cards and all modules once the run has written key points. */
     const finishReset = async (
       attempt: { id: string; status: string },
       command: ChatMessage,
@@ -281,7 +273,6 @@ export async function startChat(
         replaced.map((n) => n.id),
         { by: attempt.id, reason: "reset to key points" },
       );
-      // The conversation before the reset is about cards that are gone; the /reset exchange stays.
       await archiveMessages(db, canvasId, command.id, attempt.id);
     };
 
@@ -350,7 +341,6 @@ export async function startChat(
       secret = registerRun(runContext);
 
       const cwd = await projectDir(db, canvasId, deps.workspaceDir);
-      // The frontier steers a prover toward proofs; a Mentor sets tasks instead.
       const proving = role === "prover" && !learning;
       const attempts = proving ? await listAttempts(db, { canvasId }) : [];
       const frontier = proving
@@ -367,7 +357,6 @@ export async function startChat(
         await memoryPreamble(db, project.id),
         (learning ? LEARNING_ROLE_PROMPTS : ROLE_PROMPTS)[role],
         frontier,
-        // A resumed run already gets the current canvas in its first prompt.
         resumeSessionId
           ? null
           : `Canvas at the start of this run:\n${describeCanvas(await loadDetail(db, canvasId), author, focus)}`,
@@ -454,7 +443,6 @@ export async function startChat(
       touched.clear();
       let attempt = await attemptOnce();
 
-      // A prover that gave up without leaving anything gets one more turn to make the target smaller.
       if (
         proving &&
         attempt.status === "done" &&

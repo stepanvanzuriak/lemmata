@@ -1,4 +1,3 @@
-/** Shared by role prompts and MCP instructions so every provider gets the same check contract. */
 export const CHECK_INSTRUCTIONS = `Python and Lean checks have equal priority. Choose by claim. Use Python for computations and explicit cases, Lean 4 for formal proofs, and both when the argument needs both. Apply the same standard to each check.
 
 Before coding, state the exact claim, assumptions, scope and relevance to the attack or hypothesis in the card markdown. Title the card by its claim (the badge shows status). When your role permits, turn concrete checks into tested-by cards with source, run each with run_card and read the result. Draft runs alone are insufficient. If a check is unfinished or too long to run, explain why and what remains open on the card.

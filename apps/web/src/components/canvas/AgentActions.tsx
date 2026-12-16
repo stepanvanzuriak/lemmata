@@ -149,7 +149,6 @@ function RefereeNoteActions({
   );
 }
 
-/** Learning projects: the Mentor sets tasks and connects the dots, the Reviewer checks the learner's work. */
 function LearningActions({ node }: { node: CanvasNode }) {
   const send = useChatStore((state) => state.send);
 

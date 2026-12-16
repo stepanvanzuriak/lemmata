@@ -26,7 +26,6 @@ export type RunAttemptOptions = {
   maxTokens: number;
   signal?: AbortSignal;
   onStart?: (attempt: Attempt) => void | Promise<void>;
-  /** Present only for development runs. Never include credentials here. */
   transcript?: Record<string, unknown>;
 };
 

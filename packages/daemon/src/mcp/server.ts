@@ -51,7 +51,7 @@ export function mcpHandler(deps: ToolDeps): Handler {
         try {
           result = JSON.parse(body);
         } catch {
-          /* Empty notification response. */
+          result = body;
         }
         await record("mcp.response", {
           requestId: (request as { id?: unknown } | null)?.id,

@@ -70,7 +70,6 @@ function AgentForm({
   );
 }
 
-/** Add an agent, or change an existing agent's model and token cap. */
 export function AgentDialog({
   canvasId,
   role,

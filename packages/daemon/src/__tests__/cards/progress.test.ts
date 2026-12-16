@@ -115,7 +115,6 @@ it("keeps steps the user marked done across agent updates, and undoes the mark",
   });
   expect(fieldsOf(marked!).progress?.next).toBeUndefined();
 
-  // An agent that still lists the step does not bring it back.
   const { card } = await setProgress(db, run, "A1", {
     established: [{ text: "Helper identity", evidence: [good.id] }],
     remaining: ["chain rule", "Tail limit"],

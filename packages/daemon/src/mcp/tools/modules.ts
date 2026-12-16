@@ -51,7 +51,6 @@ export const registerModules: RegisterTool = (server, ctx) => {
               .includes(wanted),
           );
         return JSON.stringify({
-          // The module list is short; it comes with the first page only.
           modules:
             offset === 0
               ? modules.map((m) => ({
@@ -61,6 +60,7 @@ export const registerModules: RegisterTool = (server, ctx) => {
                   title: clip(m.title, 160),
                   lines: m.source.split("\n").length,
                   import: `import ${m.name}`,
+                  ...(m.packages.length > 0 && { packages: m.packages }),
                 }))
               : undefined,
           total: entries.length,

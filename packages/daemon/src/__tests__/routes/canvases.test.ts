@@ -347,3 +347,25 @@ it("branches a card into a new linked canvas", async () => {
     (await app.request("/api/nodes/missing/branch", send("POST"))).status,
   ).toBe(404);
 });
+
+it("stores a python card's packages and refuses anything but PyPI names", async () => {
+  const { app, canvas } = await setup();
+  const add = (payload: object, kind = "python") =>
+    app.request(
+      `/api/canvases/${canvas.id}/nodes`,
+      send("POST", { kind, payload }),
+    );
+  const created = await add({ title: "ODE", packages: ["scipy"] });
+  expect(created.status).toBe(201);
+  const node = (await created.json()) as CanvasNode;
+  expect(node.payload).toMatchObject({ packages: ["scipy"] });
+
+  expect((await add({ packages: ["--index-url=x"] })).status).toBe(400);
+  expect((await add({ packages: ["scipy"] }, "lean")).status).toBe(400);
+  const patched = await app.request(
+    `/api/nodes/${node.id}`,
+    send("PATCH", { packages: ["git+https://x.test/y"] }),
+  );
+  expect(patched.status).toBe(400);
+  expect((await patched.json()).error).toMatch(/not a PyPI package/);
+});

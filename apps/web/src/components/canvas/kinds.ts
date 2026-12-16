@@ -15,6 +15,7 @@ export type CardFields = Partial<BasePayload> & {
   status?: string;
   source?: string;
   module?: string;
+  packages?: string[];
   run?: CardRun;
   resolved?: Resolved | null;
   progress?: CardProgress;
@@ -61,7 +62,6 @@ export const CREATABLE_KINDS = [
 
 export type CreatableKind = (typeof CREATABLE_KINDS)[number];
 
-/** Archived cards grouped by the run that archived them; `null` holds the rest. */
 export function archivedByRun(nodes: CanvasNode[]) {
   const groups = new Map<string | null, number>();
 

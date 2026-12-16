@@ -1,4 +1,10 @@
-import { Link, useNavigate, useParams } from "react-router";
+import {
+  Link,
+  Navigate,
+  useLocation,
+  useNavigate,
+  useParams,
+} from "react-router";
 import { Button, Card, Typography } from "@heroui/react";
 import { Plus } from "@gravity-ui/icons";
 import { formatDistanceToNow, parseISO } from "date-fns";
@@ -13,6 +19,9 @@ import { useEffect } from "react";
 export function ProjectCanvasesPage() {
   const { projectId = "" } = useParams<{ projectId: string }>();
   const navigate = useNavigate();
+  const openOnly = Boolean(
+    (useLocation().state as { openOnly?: boolean } | null)?.openOnly,
+  );
   const projects = useGetAllProjects();
   const canvases = useCanvases(projectId);
   const createCanvas = useCreateCanvas();
@@ -27,7 +36,11 @@ export function ProjectCanvasesPage() {
 
   const list = canvases.data ?? [];
 
-  if (projects.isPending || canvases.isPending) {
+  if (
+    projects.isPending ||
+    canvases.isPending ||
+    (openOnly && canvases.isFetching)
+  ) {
     return <Loading label="Loading canvases..." />;
   }
 
@@ -43,6 +56,10 @@ export function ProjectCanvasesPage() {
         action={<Link to={paths.workspace}>Back to workspace</Link>}
       />
     );
+  }
+
+  if (openOnly && list.length === 1) {
+    return <Navigate to={`${paths.canvas}/${list[0]!.id}`} replace />;
   }
 
   const byId = new Map(list.map((canvas) => [canvas.id, canvas]));

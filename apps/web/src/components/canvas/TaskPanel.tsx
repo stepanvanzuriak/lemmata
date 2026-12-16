@@ -20,10 +20,6 @@ function Section({ title, children }: { title: string; children: string }) {
   );
 }
 
-/**
- * The learner's side of a task: what a complete answer shows, where to look,
- * the answer itself and the Reviewer's verdict. Submitting asks the Reviewer.
- */
 export function TaskPanel({
   canvasId,
   node,

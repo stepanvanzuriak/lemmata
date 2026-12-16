@@ -3,7 +3,6 @@ import type { RunContext } from "../cards/types.js";
 
 const runs = new Map<string, RunContext>();
 
-/** Gives one agent run a secret for the MCP endpoint; it dies with `unregisterRun`. */
 export function registerRun(run: RunContext): string {
   const secret = randomBytes(32).toString("hex");
   runs.set(secret, run);
@@ -18,7 +17,6 @@ export function lookupRun(secret: string): RunContext | undefined {
   return runs.get(secret);
 }
 
-/** The `mcpServers` entry for an agent run (see `StartOptions` in `runner`). */
 export function mcpConfigFor(secret: string, port: number) {
   return {
     lemmata: {

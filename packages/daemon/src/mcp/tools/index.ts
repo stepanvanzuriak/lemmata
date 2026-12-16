@@ -62,7 +62,6 @@ const TOOLS: RegisterTool[] = [
   registerPreprint,
 ];
 
-/** In a learning project the human searches and builds: agents get no literature search and no code tools. */
 const LEARNING_HIDDEN = [
   "search_literature",
   "add_paper",
@@ -72,7 +71,6 @@ const LEARNING_HIDDEN = [
   "update_progress",
 ];
 
-/** The Reviewer checks the learner's Lean and Python, so it may look up what they used. */
 const LEARNING_SEARCH = ["search_lean", "search_python"];
 
 const PREPRINT_TOOLS = [
@@ -82,7 +80,6 @@ const PREPRINT_TOOLS = [
   "finish_preprint",
 ];
 
-/** An export reads the canvas and may re-check code, but never changes a card. */
 const EXPORT_HIDDEN = [
   "create_cards",
   "update_card",

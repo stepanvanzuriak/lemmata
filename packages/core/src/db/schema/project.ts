@@ -3,7 +3,6 @@ import { createInsertSchema, createSelectSchema } from "drizzle-orm/zod";
 import type { z } from "zod";
 import { isoNow, ulid } from "../../ids.js";
 
-/** research: agents do the work. learning: the human searches and learns; agents connect the dots, set tasks and review. */
 export const PROJECT_MODES = ["research", "learning"] as const;
 
 export const project = sqliteTable("project", {

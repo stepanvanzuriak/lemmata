@@ -34,7 +34,6 @@ export function workspaceRoutes({
       if (!tools.lean) {
         return c.json({ error: "Lean is not installed" }, 409);
       }
-      // Runs for minutes; the status says when it is done.
       mathlib.install(tools).catch(() => {});
 
       return c.json(mathlib.status(), 202);

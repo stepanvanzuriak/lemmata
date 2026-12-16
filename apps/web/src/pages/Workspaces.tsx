@@ -2,7 +2,6 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { Button, Typography } from "@heroui/react";
 import { Magnifier } from "@gravity-ui/icons";
-import { WorkspacesCard } from "../components/workspace/WorkspacesCard";
 import { ProjectCard } from "../components/project/ProjectCard";
 import { useMemory } from "../api/memory";
 import { useGetAllProjects } from "../api/projects";
@@ -111,28 +110,6 @@ export function Workspaces() {
         <Typography type="h1" className="m-0 text-[28px] font-semibold">
           Workspace
         </Typography>
-      </div>
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-4">
-        <WorkspacesCard
-          title="Tokens today"
-          description="—"
-          subTitle="Not tracked yet"
-        />
-        <WorkspacesCard
-          title="Running sessions"
-          description="—"
-          subTitle="Not tracked yet"
-        />
-        <WorkspacesCard
-          title="Hypotheses supported"
-          description="—"
-          subTitle="Not tracked yet"
-        />
-        <WorkspacesCard
-          title="Goals settled"
-          description="—"
-          subTitle="Not tracked yet"
-        />
       </div>
       <div className="flex flex-wrap items-start gap-6">
         <section className="flex min-w-0 grow-999 basis-130 flex-col gap-3">

@@ -54,7 +54,6 @@ async function loadFigures(
   return { files, issues };
 }
 
-/** Checks both drafts against the canvas and each other, then writes the files the user downloads. */
 export async function finishPreprint({
   dir,
   detail,
@@ -132,7 +131,6 @@ export async function finishPreprint({
     await saveFile(join(dir, path), bytes);
   }
   await saveFile(finalFile(dir, "tex"), tex);
-  // Last: its presence is what marks the export as finished.
   await saveFile(finalFile(dir, "html"), html);
 
   return `Finished: the tex (${tex.length} chars) and the html (${html.length} chars) are ready to download, covering ${cards.length} cards.`;

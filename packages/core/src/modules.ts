@@ -1,10 +1,10 @@
 import { and, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import type { Executor } from "./canvases.js";
 import { canvas, canvasNode } from "./db/schema.js";
+import { packagesOf } from "./packages.js";
 
 export type ModuleKind = "python" | "lean";
 
-/** Library roots a Lean module card must not shadow. */
 const LEAN_RESERVED = new Set([
   "Mathlib",
   "Init",
@@ -20,7 +20,6 @@ const LEAN_RESERVED = new Set([
   "LeanSearchClient",
 ]);
 
-/** Modules a python card imports from the standard library or the check environment; a module card must not shadow them. */
 const PYTHON_RESERVED = new Set([
   "abc",
   "array",
@@ -71,7 +70,6 @@ export class ModuleNameError extends Error {
 export const isModuleKind = (kind: string): kind is ModuleKind =>
   kind === "python" || kind === "lean";
 
-/** Why a module name is not allowed, or null when it is. */
 export function moduleNameProblem(kind: ModuleKind, name: string) {
   if (kind === "lean") {
     if (!LEAN_NAME.test(name)) {
@@ -99,10 +97,6 @@ const projectOfCanvas = async (tx: Executor, canvasId: string) =>
       .where(eq(canvas.id, canvasId))
   )[0]?.projectId;
 
-/**
- * Throws unless `name` is a valid module name for a card of this kind and no
- * other card of the same language in the project already has it.
- */
 export async function assertModuleName(
   tx: Executor,
   input: { canvasId: string; kind: string; name: unknown; nodeId?: string },
@@ -157,9 +151,9 @@ export type ModuleCard = {
   name: string;
   title: string;
   source: string;
+  packages: string[];
 };
 
-/** Every python or lean card in the project that is a module, archived ones too (their importers still need them). */
 export async function listModules(
   tx: Executor,
   projectId: string,
@@ -202,6 +196,7 @@ export async function listModules(
             name: row.module,
             title: String(payload.title ?? ""),
             source: String(payload.source ?? ""),
+            packages: packagesOf(payload),
           },
         ]
       : [];

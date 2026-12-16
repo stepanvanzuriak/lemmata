@@ -105,7 +105,6 @@ const LITERATURE_KINDS = new Set<CanvasNode["kind"]>([
   "goal",
 ]);
 
-/** What `/literature` checks from the toolbar: the selected card when it can be checked, else the goal. */
 function literatureRef(selected?: CanvasNode) {
   if (!selected || !LITERATURE_KINDS.has(selected.kind)) {
     return "goal";

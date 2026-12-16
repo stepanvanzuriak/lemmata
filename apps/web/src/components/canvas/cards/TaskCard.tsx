@@ -2,7 +2,6 @@ import { Markdown } from "../../common/Markdown";
 import { taskOf } from "../kinds";
 import { Card, Header, Secondary, StatusChip, type CardProps } from "./Card";
 
-/** Work for the learner: what to do, and where it stands. */
 export function TaskCard({ node, status }: CardProps) {
   const p = taskOf(node);
   const kind = p.taskType ? `${p.taskType} task` : "task";

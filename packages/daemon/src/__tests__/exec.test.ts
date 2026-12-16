@@ -69,7 +69,6 @@ it("drops secrets from an isolated environment", async () => {
 
 it("stops a shell and its child when its signal aborts", async () => {
   const controller = new AbortController();
-  // Force a separate child even when the shell optimizes the last command.
   const running = runProcess("sh", ["-c", "echo up; sleep 10 & wait"], {
     signal: controller.signal,
   });
@@ -335,7 +334,6 @@ it("finds the modules a card needs, dependencies first", () => {
       { name: "B", source: "import A" },
     ]),
   ).toThrow(ModuleCycleError);
-  // Python resolves its own cycles at import time.
   expect(
     moduleClosure("import a", "python", [
       { name: "a", source: "import b" },
@@ -420,7 +418,6 @@ it.skipIf(!hasLean)(
 
 it("stops a lean card that is waiting on a module build", async () => {
   const dir = await mkdtemp(join(tmpdir(), "lemmata-lean-"));
-  // Stands in for a slow module build; extra arguments go to sh unused.
   const slowLean = { cmd: "sh", args: ["-c", "sleep 3", "lean"] };
   const controller = new AbortController();
   const started = Date.now();

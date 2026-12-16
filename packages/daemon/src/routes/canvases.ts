@@ -11,6 +11,7 @@ import {
   branchCanvas,
   ModuleNameError,
   NotFoundError,
+  PackageError,
   addEdge,
   addNode,
   createCanvas,
@@ -174,6 +175,9 @@ export function canvasRoutes(
         if (error instanceof ModuleNameError) {
           return c.json({ error: error.message }, 409);
         }
+        if (error instanceof PackageError) {
+          return c.json({ error: error.message }, 400);
+        }
         throw error;
       }
     })
@@ -250,7 +254,6 @@ export function canvasRoutes(
           restored.push(toNode(node!));
         }
 
-        // Undoing a reset brings back the chat it hid too.
         const messages = ids
           ? 0
           : await restoreMessages(db, detail.canvas.id, by);
@@ -305,6 +308,9 @@ export function canvasRoutes(
       } catch (error) {
         if (error instanceof ModuleNameError) {
           return c.json({ error: error.message }, 409);
+        }
+        if (error instanceof PackageError) {
+          return c.json({ error: error.message }, 400);
         }
         throw error;
       }

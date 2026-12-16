@@ -25,6 +25,7 @@ Projects live on your machine. Agent runs use your provider account and may send
 - **Map the argument.** Connect hypotheses, proofs, counterexamples and checks. Follow open tasks and review issues in the task and progress panels.
 - **Bring in the literature.** Add an arXiv paper as a card so agents can read its source section by section.
 - **Reuse your checks.** Give a Python or Lean card a module name to import it from other cards in the project.
+- **Use the libraries you need.** Python cards come with numpy, sympy, matplotlib and manim. List other PyPI packages, such as scipy, on the card and uv installs them for its runs.
 - **Keep track of dead ends.** Agents save findings and unsuccessful approaches in project memory. Pin, edit or add entries before the next run.
 
 ## Research examples

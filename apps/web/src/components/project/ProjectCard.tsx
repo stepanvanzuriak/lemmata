@@ -8,7 +8,8 @@ import { Markdown } from "../common/Markdown";
 
 export function ProjectCard({ project }: { project: Project }) {
   const navigate = useNavigate();
-  const open = () => navigate(paths.project(project.id));
+  const open = () =>
+    navigate(paths.project(project.id), { state: { openOnly: true } });
 
   return (
     <Card
@@ -16,8 +17,6 @@ export function ProjectCard({ project }: { project: Project }) {
       onClick={(event) => {
         const target = event.target as HTMLElement;
 
-        // Dialogs from the menu render in a portal, yet React still bubbles
-        // their clicks here: only clicks on the card itself open the project.
         if (
           event.currentTarget.contains(target) &&
           !target.closest("button, a, [role=menu]")
@@ -31,6 +30,7 @@ export function ProjectCard({ project }: { project: Project }) {
           <Card.Title className="text-base font-semibold">
             <Link
               to={paths.project(project.id)}
+              state={{ openOnly: true }}
               className="text-inherit no-underline"
             >
               <Markdown inline>{project.title}</Markdown>

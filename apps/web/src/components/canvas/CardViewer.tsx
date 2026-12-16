@@ -21,6 +21,7 @@ import {
   useRestoreNodes,
   useUpdateNode,
 } from "../../api/canvases";
+import { parsePackages } from "../../lib/packages";
 import { paths } from "../../lib/paths";
 import { CardTags } from "./CardTags";
 import { CodeBlock } from "../common/CodeBlock";
@@ -124,6 +125,11 @@ function ReadView({
           <code className="font-mono">import {p.module}</code>.
         </div>
       )}
+      {node.kind === "python" && Boolean(p.packages?.length) && (
+        <div className="text-sm text-lm-ink2">
+          Packages: <code className="font-mono">{p.packages!.join(", ")}</code>
+        </div>
+      )}
       {isCode(node) && (
         <CodeBlock source={p.source || " "} language={node.kind} />
       )}
@@ -167,6 +173,9 @@ function EditForm({
               title: value("title"),
               source: value("source"),
               module: value("module").trim(),
+              ...(node.kind === "python" && {
+                packages: parsePackages(value("packages")),
+              }),
             }
           : {
               title: value("title"),
@@ -193,6 +202,15 @@ function EditForm({
               placeholder={node.kind === "lean" ? "Grid.Bounds" : "grid_tools"}
             />
           </TextField>
+          {node.kind === "python" && (
+            <TextField
+              name="packages"
+              defaultValue={p.packages?.join(", ") ?? ""}
+            >
+              <Label>PyPI packages (comma separated)</Label>
+              <Input className="font-mono" placeholder="scipy, networkx>=3" />
+            </TextField>
+          )}
           <TextField name="source" defaultValue={p.source ?? ""}>
             <Label>Source</Label>
             <TextArea rows={14} className="font-mono text-xs" />

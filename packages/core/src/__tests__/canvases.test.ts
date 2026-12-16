@@ -214,7 +214,6 @@ it("branching moves a card with its descendants to a linked canvas", async () =>
   expect(source.nodes.map((n) => n.id).sort()).toEqual(
     [goal.id, other.id, tools.id, linkCard.id].sort(),
   );
-  // edges into and out of root now use the link; tools -> child crossed the split and is gone.
   expect(source.edges.map((e) => [e.fromNode, e.toNode]).sort()).toEqual(
     [
       [goal.id, linkCard.id],
@@ -237,7 +236,6 @@ it("keeps module names valid and unique per language across the project", async 
 
   const lean = await card(c.id, "lean", "Grid.Bounds");
   await card(c.id, "python", "Grid");
-  // Lean and Python names are separate namespaces.
   await card(c.id, "python", "grid_tools");
   await expect(card(branch.id, "lean", "Grid.Bounds")).rejects.toThrow(
     /already exists in this project/,
@@ -252,12 +250,10 @@ it("keeps module names valid and unique per language across the project", async 
   await expect(card(c.id, "note", "Notes")).rejects.toThrow(
     /Only python and lean cards/,
   );
-  // Another project may reuse the name.
   const q = await createProject(db, { title: "Other", statement: "x" });
   const [qc] = await listCanvases(db, q.id);
   await card(qc!.id, "lean", "Grid.Bounds");
 
-  // Renaming keeps its own name free; clearing removes it.
   await updateNode(db, lean.id, { module: "Grid.Bounds", title: "Renamed" });
   await expect(
     updateNode(db, (await card(c.id, "lean")).id, { module: "Grid.Bounds" }),

@@ -12,7 +12,6 @@ export type Command = {
 const COMMAND =
   /^\/(prover|referee|mentor|reviewer|review)\s+(\S+)\s*([\s\S]*)$/;
 
-/** In a learning project the Prover slot is the Mentor and the Referee slot the Reviewer; either name works anywhere. */
 const ALIASES: Record<string, AgentRole> = {
   prover: "prover",
   mentor: "prover",
@@ -21,7 +20,6 @@ const ALIASES: Record<string, AgentRole> = {
   review: "referee",
 };
 
-/** `/prover <ref> [instructions]` or `/referee <ref> [instructions]` (or `/mentor`, `/review`); anything else is for the Assistant. */
 export function parseCommand(text: string): Command | null {
   const match = text.trim().match(COMMAND);
 
@@ -38,10 +36,6 @@ export function parseCommand(text: string): Command | null {
 
 type Batch = { kind: CanvasNode["kind"]; statuses: string[] };
 
-/**
- * Batch refs: `/prover open` works through the open hypotheses, `/referee settled` reviews the
- * settled ones, and `/referee submitted` the tasks a learner handed in.
- */
 const BATCH: Record<AgentRole, Record<string, Batch>> = {
   prover: { open: { kind: "hypothesis", statuses: ["open"] } },
   referee: {
@@ -105,7 +99,6 @@ function batchTask(command: Command, detail: CanvasDetail, learning = false) {
   return `Work through these open hypotheses one at a time, in order: ${list}. For each, prefer a computation that could settle or sharpen it over restating an approach that already failed on the canvas. Stop after these ${labels.length}, then say in one line per hypothesis what changed.`;
 }
 
-/** The hypothesis an attack hangs from: the card that links to it. */
 export function attackParent(
   detail: Pick<CanvasDetail, "nodes" | "edges">,
   attack: CanvasNode,
@@ -140,7 +133,6 @@ function taskFor(command: Command, target: CanvasNode, detail?: CanvasDetail) {
   return `Work on ${describeTarget(target)}: prove or refute it, with checks on the canvas.`;
 }
 
-/** What the Mentor and Reviewer do with a target in a learning project. */
 function learningTaskFor(command: Command, target: CanvasNode) {
   const name = describeTarget(target);
 
@@ -165,7 +157,6 @@ function learningTaskFor(command: Command, target: CanvasNode) {
   return `Help the learner with ${name}: connect what is already on the canvas to it, then set tasks for the next step, one question per task (never several questions in one), unless an open task already covers it.`;
 }
 
-/** The prompt sent to the model. The chat history keeps what the user typed. */
 export function expandCommand(
   command: Command,
   target: CanvasNode,
@@ -185,7 +176,6 @@ export function expandCommand(
   return `${task}\n\nUser instructions: ${command.instructions}`;
 }
 
-/** A batch ref targets the goal, so the run has the whole canvas in focus. */
 export function findTarget(detail: CanvasDetail, command: Command) {
   return findCard(detail, isBatch(command) ? "goal" : command.ref);
 }
@@ -201,7 +191,6 @@ export class ConflictError extends Error {
   }
 }
 
-/** Marks a hypothesis or attack as being worked on by an agent. */
 export async function claim(db: Db, node: CanvasNode, agent: CanvasAgent) {
   const p = node.payload as { status?: string; claimedBy?: string };
 

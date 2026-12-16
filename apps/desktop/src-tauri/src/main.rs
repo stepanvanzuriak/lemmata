@@ -1,4 +1,3 @@
-// Hides the console window on Windows release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::{
@@ -19,8 +18,6 @@ use tauri_plugin_shell::{
 const LOG_LINES: usize = 40;
 const URL_PREFIX: &str = "LEMMATA_URL=";
 
-/// `target="_blank"` links would open a second webview; navigating the current one instead
-/// lets `on_navigation` hand them to the system browser.
 const EXTERNAL_LINKS: &str = r#"
 document.addEventListener("click", (event) => {
   const link = event.target instanceof Element ? event.target.closest("a[target=_blank]") : null;
@@ -31,10 +28,8 @@ document.addEventListener("click", (event) => {
 }, true);
 "#;
 
-/// The running daemon, killed when the app exits.
 struct Daemon(Mutex<Option<CommandChild>>);
 
-/// Where the bundled daemon and web app live: next to the executable, else the resource dir.
 fn resource_root(app: &AppHandle) -> Option<PathBuf> {
     let beside_exe = env::current_exe()
         .ok()
@@ -47,8 +42,6 @@ fn resource_root(app: &AppHandle) -> Option<PathBuf> {
         .find(|dir| dir.join("daemon/dist/daemon.mjs").exists())
 }
 
-/// An app launched from a menu does not see the PATH of the user's shell, where `claude` and
-/// `uv` usually live, so ask a login shell for it.
 fn login_shell_path() -> Option<String> {
     if cfg!(windows) {
         return None;
@@ -83,7 +76,6 @@ fn fail(window: &WebviewWindow, message: &str, log: &VecDeque<String>) {
     let _ = window.eval(&script);
 }
 
-/// A JavaScript string literal (JSON strings are valid JavaScript).
 fn js_string(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
     out.push('"');

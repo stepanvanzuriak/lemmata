@@ -71,10 +71,6 @@ export async function finishAttempt(
   return row!;
 }
 
-/**
- * Marks attempts still recorded as running as aborted. Call only at startup,
- * before any run starts: their processes died with the previous daemon.
- */
 export async function abortStaleAttempts(db: Db): Promise<number> {
   const rows = await db
     .update(attempt)

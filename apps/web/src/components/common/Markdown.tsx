@@ -44,7 +44,6 @@ export function Markdown({
       disallowedElements={inline ? ["p"] : undefined}
       unwrapDisallowed
     >
-      {/* Titles and other one-liners often carry math without $...$ */}
       {inline ? wrapBareMath(normalizeMath(children)) : normalizeMath(children)}
     </ReactMarkdown>
   );

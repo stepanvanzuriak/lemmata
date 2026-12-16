@@ -51,7 +51,6 @@ const connect = (app: App, options: StartOptions) =>
   connectMcp(() => app, options);
 const call = callTool;
 
-/** An agent that only knows its MCP config and runs a fixed tool script. */
 class ScriptedTools implements AgentAdapter {
   readonly name = "scripted-tools";
   readonly models = [];
@@ -129,7 +128,6 @@ it("gives every tool a title and behaviour hints", async () => {
   const { tools } = await client.listTools();
   const preprint = Object.keys(TOOL_META).filter((t) => t.endsWith("preprint"));
 
-  // Only an export run gets the preprint tools.
   expect(preprint).toHaveLength(4);
   expect([...tools.map((t) => t.name), ...preprint].sort()).toEqual(
     Object.keys(TOOL_META).sort(),
@@ -203,7 +201,6 @@ it("indexes all canvas cards by type and reports LaTeX errors to agents", async 
   expect(textOf(broken)).toContain("Invalid LaTeX in text");
   expect(textOf(broken)).toContain("retry the call");
 
-  // More than search_cards' maximum page size, all returned in one index.
   for (let start = 0; start < 55; start += 8) {
     const result = await call(client, "create_cards", {
       cards: Array.from({ length: Math.min(8, 55 - start) }, (_, i) => ({
@@ -327,12 +324,10 @@ it("indexes module cards, reads one declaration, and runs cards that import them
     (await call(client, "get_module_declaration", { name: "absent" })).isError,
   ).toBe(true);
 
-  // Running the importer runs the module, but not its __main__ block.
   const run = textOf(await call(client, "run_card", { id: "uses arith" }));
   expect(run).toContain("stdout:\n42");
   expect(run).not.toContain("demo");
 
-  // A draft module replaces the saved one for a scratch check only.
   const draft = textOf(
     await call(client, "check_python", {
       source: "from arith import double\nprint(double(21))",
@@ -346,6 +341,31 @@ it("indexes module cards, reads one declaration, and runs cards that import them
   });
   expect(clash.isError).toBe(true);
   expect(textOf(clash)).toMatch(/already exists in this project/);
+});
+
+it("lets agents list a python card's packages", async () => {
+  const { app, secret } = await setup();
+  const client = await connect(app, {
+    cwd: "/tmp",
+    prompt: "",
+    mcpServers: mcpConfigFor(secret, 4317),
+  });
+  const create = (card: object) =>
+    call(client, "create_cards", { cards: [{ title: "ODE", ...card }] });
+  const read = async () =>
+    textOf(await call(client, "get_card", { id: "ODE" }));
+
+  await create({ kind: "python", source: "", packages: ["scipy>=1.10"] });
+  expect(await read()).toContain("packages: scipy>=1.10");
+  await call(client, "update_card", { id: "ODE", packages: [] });
+  expect(await read()).not.toContain("packages:");
+
+  expect((await create({ kind: "lean", packages: ["scipy"] })).isError).toBe(
+    true,
+  );
+  expect((await create({ kind: "python", packages: ["./x"] })).isError).toBe(
+    true,
+  );
 });
 
 it("answers a repeated, unchanged get_card with a short notice", async () => {
@@ -473,7 +493,6 @@ it("searches cards with compact pages, content matches and archive filtering", a
     all.cards.find((card: { archived?: boolean }) => card.archived),
   ).toMatchObject({ title: "Old parity route", archived: true });
 
-  // Other canvases must not appear in the run's search.
   await app.request("/api/projects", {
     method: "POST",
     headers: authed({ "content-type": "application/json" }),
@@ -602,7 +621,6 @@ it.skipIf(!hasPillow)(
     expect(
       images.every((i) => i.type === "image" && i.mimeType === "image/png"),
     ).toBe(true);
-    // the 3D figure's strip is a re-encoded PNG, unlike the stub's own bytes
     expect(images[1]).not.toEqual(images[0]);
   },
 );
@@ -634,7 +652,6 @@ it("stop_card ends a running card and run_card returns what it printed", async (
   for (let i = 0; i < 200 && !isCardRunning(id); i++) {
     await new Promise((done) => setTimeout(done, 25));
   }
-  // Let python start and print before it is stopped.
   await new Promise((done) => setTimeout(done, 500));
   const stopped = await call(client, "stop_card", { id });
   const result = await running;

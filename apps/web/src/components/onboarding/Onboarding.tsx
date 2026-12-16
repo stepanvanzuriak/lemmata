@@ -104,7 +104,6 @@ const steps = [
   },
 ];
 
-/** First-run tour; opens until the workspace is marked as onboarded. */
 export function Onboarding() {
   const { data } = useSettings();
   const update = useUpdateSettings();

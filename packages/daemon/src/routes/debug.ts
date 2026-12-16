@@ -8,7 +8,6 @@ const page = z.object({
   limit: z.coerce.number().int().min(1).max(500).default(200),
 });
 
-/** Registered only by a daemon running in development mode. */
 export function debugRoutes(db: Db) {
   return new Hono()
     .get("/canvases/:canvasId/attempts", async (c) => {

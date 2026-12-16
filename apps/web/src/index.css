@@ -276,7 +276,6 @@ summary::-webkit-details-marker {
   }
 }
 
-/* Keep long prose and display equations within their card or preview. */
 .markdown,
 .markdown-inline {
   min-width: 0;

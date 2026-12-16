@@ -3,10 +3,6 @@ import { Archive } from "@gravity-ui/icons";
 import { useRestoreNodes } from "../../api/canvases";
 import { useChatStore } from "../../stores/chat";
 
-/**
- * Shown in the chat under the reply of a tidy or reset run (`by` is its attempt), or at the
- * top for cards archived some other way. Undo brings back the cards and any chat a reset hid.
- */
 export function CleanupNotice({
   canvasId,
   count,

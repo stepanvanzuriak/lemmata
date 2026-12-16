@@ -46,13 +46,10 @@ export type RunOptions = {
   env?: Record<string, string>;
   isolated?: boolean;
   outDir?: string;
-  /** Aborting it stops the process; the output comes back with `stopped`. */
   signal?: AbortSignal;
-  /** Sent before the kill on a timeout or stop, so the process can report where it was. */
   dumpSignal?: NodeJS.Signals;
 };
 
-/** How long a process gets to print its stack after `dumpSignal` before it is killed. */
 export const DUMP_GRACE_MS = 2000;
 
 export function runProcess(
@@ -77,7 +74,6 @@ export function runProcess(
     let timedOut = false;
     let stopped = false;
 
-    // Descendants can keep the output pipes open after the shell exits.
     const ownGroup = process.platform !== "win32";
     const child = spawn(cmd, args, {
       detached: ownGroup,
@@ -114,7 +110,6 @@ export function runProcess(
       try {
         process.kill(-child.pid, "SIGKILL");
       } catch (error) {
-        // The group may already have exited during the stack dump.
         if ((error as NodeJS.ErrnoException).code !== "ESRCH") {
           child.kill("SIGKILL");
         }
@@ -175,7 +170,6 @@ sys.argv = [card]
 
 import faulthandler, signal
 if hasattr(signal, "SIGUSR1"):
-    # The daemon sends SIGUSR1 before killing a card that timed out or was stopped.
     faulthandler.register(signal.SIGUSR1, all_threads=True)
 
 MAX_FIGURES = 8
@@ -361,16 +355,17 @@ export function parseLeanOutput(output: string): LeanReport {
   };
 }
 
-/** A python or lean card that other cards import by name. */
-export type SourceModule = { name: string; source: string };
+export type SourceModule = {
+  name: string;
+  source: string;
+  packages?: string[];
+};
 
-// Lean allows several imports on one line (`import A import B`).
 const LEAN_IMPORT =
   /(?:^|\s)(?:public\s+)?(?:meta\s+)?import\s+(?:all\s+)?([^\s]+)/g;
 const PYTHON_IMPORT = /^[ \t]*import[ \t]+([^\n#;]+)/gm;
 const PYTHON_FROM = /^[ \t]*from[ \t]+([A-Za-z_][\w.]*)[ \t]+import\b/gm;
 
-/** Module names a source imports (for python, the top-level package of each). */
 export function importsOf(source: string, kind: "python" | "lean"): string[] {
   if (kind === "lean") {
     return [...source.matchAll(LEAN_IMPORT)].map((m) => m[1]!);
@@ -393,10 +388,6 @@ export class ModuleCycleError extends Error {
   }
 }
 
-/**
- * The modules `source` needs, directly or through other modules, each after the
- * modules it imports. Names that are not modules (libraries) are skipped.
- */
 export function moduleClosure(
   source: string,
   kind: "python" | "lean",
@@ -413,7 +404,6 @@ export function moduleClosure(
       return;
     }
     if (stack.includes(name)) {
-      // Python tolerates import cycles; Lean cannot build them.
       if (kind === "lean") {
         throw new ModuleCycleError([...stack.slice(stack.indexOf(name)), name]);
       }
@@ -445,12 +435,6 @@ const readOptional = (path: string) => readFile(path, "utf8").catch(() => "");
 const oleanPath = (dir: string, name: string) =>
   `${join(dir, ...name.split("."))}.olean`;
 
-/**
- * Compiles each module to `<name>.olean`, dependencies first, once per source,
- * dependencies and toolchain, so cards import them instead of re-elaborating
- * them on every check. Builds land in `<leanDir>/modules/<hash>`; a finished
- * folder is reused across restarts.
- */
 export async function buildLeanModules(
   modules: SourceModule[],
   leanDir: string,
@@ -466,7 +450,6 @@ export async function buildLeanModules(
   const dirs: string[] = [];
 
   for (const module of modules) {
-    // Modules come after what they import, so their dependencies' hashes are known.
     const deps = importsOf(module.source, "lean")
       .filter((name) => hashes.has(name))
       .map((name) => hashes.get(name)!);
@@ -494,8 +477,6 @@ export async function buildLeanModules(
         lean,
       });
       moduleBuilds.set(hash, build);
-      // Successes are found on disk next time (which keeps their folder fresh);
-      // failures stay cached unless the build never ran or timed out.
       const key = hash;
       build.then(
         (result) => {
@@ -521,7 +502,6 @@ export async function buildLeanModules(
 
 const MODULE_BUILD_TTL = 7 * 24 * 60 * 60 * 1000;
 
-/** Drops module builds no check has used for a week. */
 async function pruneModuleBuilds(root: string, keep: string) {
   const cutoff = Date.now() - MODULE_BUILD_TTL;
   const names = await readdir(root).catch(() => [] as string[]);
@@ -618,7 +598,6 @@ async function compileModule(
     }
 
     await rename(tmp, dir).catch(async (error) => {
-      // Another process finished the same build first; its copy is identical.
       if (!existsSync(oleanPath(dir, module.name))) {
         throw error;
       }
@@ -630,7 +609,6 @@ async function compileModule(
   }
 }
 
-/** The promise's value, or null as soon as the signal aborts. */
 function untilAborted<T>(promise: Promise<T>, signal?: AbortSignal) {
   if (!signal) {
     return promise;
@@ -688,8 +666,6 @@ export async function runLean(
   }
 
   if (needed.length > 0) {
-    // Builds are shared by every card that imports the module, so stopping
-    // one card leaves them running; that card just stops waiting.
     const { signal, ...buildOptions } = options;
     const started = Date.now();
     const build = await untilAborted(

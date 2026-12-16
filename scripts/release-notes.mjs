@@ -1,4 +1,3 @@
-// Prints the CHANGELOG.md section of a version: node scripts/release-notes.mjs 0.2.0
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

@@ -61,7 +61,6 @@ async function setup(step: Step) {
   return { app, agent, base, chat };
 }
 
-/** Creates H1 and H2 on the first run, then just replies. */
 const createThenReply: Step = async (client, options) => {
   if (options.prompt !== "make hypotheses") {
     return [{ type: "text", text: "Looked at it." }];
@@ -135,14 +134,12 @@ it("stores the typed command, starts prover runs fresh and claims while running"
   await chat("/prover H1");
   await chat("/prover H2");
 
-  // Runs that change nothing get a follow-up turn; this test is about the first turns.
   const prover = agent.starts
     .slice(1)
     .filter((start) => start.prompt !== STUCK_NUDGE);
   expect(prover[0]!.prompt).toContain('Work on hypothesis H1 "Small orbits"');
   expect(prover[0]!.prompt).toContain("User instructions: try induction");
   expect(prover[0]!.resumeSessionId).toBeUndefined();
-  // The canvas holds a prover's state; resuming would only pile up old canvas dumps.
   expect(prover[1]!.resumeSessionId).toBeUndefined();
   expect(prover[2]!.resumeSessionId).toBeUndefined();
   expect(prover[0]!.maxTurns).toBe(MAX_TURNS);
@@ -358,7 +355,6 @@ it("links chat runs to the cards they changed and lets agents search them", asyn
   const search = await chat("what happened to H1?");
   const done = search.events.at(-1) as Extract<ChatEvent, { type: "done" }>;
   const found = JSON.parse(done.message!.text);
-  // The asking run is left out; only the earlier one matches.
   expect(found).toMatchObject({
     card: h1.id,
     total: 1,

@@ -3,7 +3,6 @@ import { useCanvas } from "../../api/canvases";
 import { useGetAllProjects } from "../../api/projects";
 import { LearningContext } from "../../lib/learning";
 
-/** Tells everything on the canvas whether its project is a learning project. */
 export function LearningProvider({
   canvasId,
   children,

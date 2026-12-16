@@ -5,9 +5,7 @@ import type { CanvasEdge, EdgeKind } from "shared";
 export type CardFlowEdge = Edge<{
   kind: EdgeKind;
   edge: CanvasEdge;
-  /** Touches the selected card: its label is shown. */
   active?: boolean;
-  /** Another card is selected and this edge is not connected to it. */
   dim?: boolean;
 }>;
 

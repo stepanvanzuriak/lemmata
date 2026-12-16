@@ -2,7 +2,6 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
 type LayoutState = {
-  /** The main sidebar shows icons only. */
   navCollapsed: boolean;
   setNavCollapsed: (collapsed: boolean) => void;
 };

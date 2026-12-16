@@ -1,12 +1,13 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import type { Db } from "core";
+import { isPackage, MAX_PACKAGES, type Db } from "core";
 import { TASK_TYPES, type Toolchain } from "shared";
 import { z } from "zod";
 import { ArxivError, type ArxivClient } from "../../arxiv/arxiv.js";
 import { findCard } from "../../cards/find.js";
 import { loadDetail } from "../../cards/load.js";
 import { ToolRefusal, type RunContext } from "../../cards/types.js";
+import { BASE_PACKAGES } from "../../toolchain.js";
 
 export type ToolDeps = {
   devMode?: boolean;
@@ -55,6 +56,18 @@ export const cardRef = z
   .describe(
     'Card id, "goal", a hypothesis label such as H2, or an exact title',
   );
+
+export const packageList = z
+  .array(
+    z
+      .string()
+      .trim()
+      .refine(
+        isPackage,
+        "Use a PyPI name with optional version bounds, such as scipy or scipy>=1.10,<2; no URLs, paths or flags",
+      ),
+  )
+  .max(MAX_PACKAGES);
 
 export const cardFields = {
   tags: z
@@ -109,5 +122,10 @@ export const cardFields = {
     .optional()
     .describe(
       'Python and lean cards: a module name, such as Grid.Bounds (Lean) or grid_tools (Python), makes the card importable from any card in the project with `import <module>`. Unique per language in the project. Pass "" to stop it being a module.',
+    ),
+  packages: packageList
+    .optional()
+    .describe(
+      `Python cards: PyPI packages the source imports beyond the standard library and ${BASE_PACKAGES.join(", ")}, which are always there, e.g. ["scipy"] or ["scipy>=1.10"]. Use the PyPI name (scikit-learn, not sklearn). Cards importing a module get its packages too. Replaces the list; pass [] to clear.`,
     ),
 };

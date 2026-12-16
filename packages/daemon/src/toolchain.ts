@@ -29,9 +29,6 @@ export async function detectToolchain(): Promise<Toolchain> {
     version("claude"),
     version("uv"),
     version("python3"),
-    // An elan channel default (`stable`) is resolved over the network on every
-    // call, which can take well over 5s; the Mathlib project pins its
-    // toolchain, so asking from there is instant and names the Lean checks use.
     version("lean", {
       cwd: mathlibInstalled() ? mathlibDir() : undefined,
       timeout: 30_000,
@@ -41,7 +38,9 @@ export async function detectToolchain(): Promise<Toolchain> {
   return { claude, uv, python, lean };
 }
 
-export function pythonCommand(toolchain: Toolchain) {
+export const BASE_PACKAGES = ["numpy", "sympy", "matplotlib", "manim"];
+
+export function pythonCommand(toolchain: Toolchain, packages: string[] = []) {
   if (toolchain.uv) {
     return {
       cmd: "uv",
@@ -49,14 +48,10 @@ export function pythonCommand(toolchain: Toolchain) {
         "run",
         "--no-project",
         "--quiet",
-        "--with",
-        "numpy",
-        "--with",
-        "sympy",
-        "--with",
-        "matplotlib",
-        "--with",
-        "manim",
+        ...[...new Set([...BASE_PACKAGES, ...packages])].flatMap((name) => [
+          "--with",
+          name,
+        ]),
         "python",
       ],
     };
@@ -79,7 +74,6 @@ const cacheRoot = () =>
 export const mathlibDir = () => join(cacheRoot(), "checks");
 const mathlibReady = () => join(mathlibDir(), ".lemmata-ready");
 
-/** Mathlib is set up for checks, so `lake env lean` works there. */
 export const mathlibInstalled = () => existsSync(mathlibReady());
 
 export function leanCommand(): RunCommand {
@@ -115,7 +109,6 @@ function run(cmd: string, args: string[], cwd: string) {
 let installing: Promise<void> | null = null;
 let lastError: string | null = null;
 
-/** Where the Mathlib setup for Lean checks stands, for the setup screens. */
 export function mathlibStatus(): MathlibStatus {
   if (mathlibInstalled()) {
     return { state: "ready", error: null };
@@ -147,10 +140,6 @@ async function installMathlib() {
   await writeFile(mathlibReady(), "");
 }
 
-/**
- * Sets up a Mathlib project for Lean checks in the background; a second call
- * while one runs joins it. Lean cards keep running with core Lean until then.
- */
 export function warmLean(toolchain: Toolchain) {
   if (!toolchain.lean || mathlibInstalled()) {
     return Promise.resolve();

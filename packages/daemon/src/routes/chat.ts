@@ -40,7 +40,6 @@ const agentSchema = z.object({
 
 const agentPatchSchema = agentSchema.omit({ role: true });
 
-/** Mounted at `/api`. */
 export function chatRoutes(deps: ChatDeps) {
   const { db } = deps;
 
@@ -62,7 +61,6 @@ export function chatRoutes(deps: ChatDeps) {
 
       return streamSSE(c, async (stream) => {
         await run(async (event) => {
-          // The run keeps going if the client disconnects; history and cards are saved anyway.
           await stream
             .writeSSE({ event: event.type, data: JSON.stringify(event) })
             .catch(() => {});

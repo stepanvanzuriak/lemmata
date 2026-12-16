@@ -47,10 +47,6 @@ function channel<T>() {
   };
 }
 
-/**
- * Runs an agent CLI that prints one JSON object per line. Shared by every CLI adapter:
- * the adapter supplies the command line and the line parser.
- */
 export function runCliProcess({
   command,
   args,
@@ -88,7 +84,6 @@ export function runCliProcess({
       }
       parseLine(json).forEach(emit);
     } catch {
-      // Not JSON: CLIs sometimes print plain warnings.
       if (captureRawEvents) {
         emit({ type: "provider", stream: "stdout", data: line });
       }

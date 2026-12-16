@@ -1,7 +1,5 @@
 name: Release
 
-# Push a tag such as v0.2.0 (see docs/releasing.md). The workflow builds the desktop app on
-# every platform and attaches the installers to a draft GitHub release.
 on:
   push:
     tags: ["v*"]

@@ -6,7 +6,6 @@ const PROVIDERS = ["claude", "codex"] as const;
 const providerLabel = (provider: AdapterName) =>
   provider === "claude" ? "Claude Code" : "Codex";
 
-/** Prefix model IDs so each role keeps its provider along with its model. */
 export async function enabledModels(
   settings: Settings,
 ): Promise<ModelOption[]> {

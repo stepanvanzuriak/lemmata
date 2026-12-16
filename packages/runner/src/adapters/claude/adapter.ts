@@ -8,7 +8,6 @@ export type ClaudeAdapterOptions = {
   commandArgs?: string[];
 };
 
-/** Claude Code CLI (`claude -p --output-format stream-json`). */
 export class ClaudeAdapter implements AgentAdapter {
   readonly name = "claude";
   readonly models = [

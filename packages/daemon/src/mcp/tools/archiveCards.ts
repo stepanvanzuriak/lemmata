@@ -27,7 +27,6 @@ export const registerArchiveCards: RegisterTool = (
     },
     ({ ids, reason }) =>
       guard(async () => {
-        // A Mentor retires a task it split into one task per question, before the learner answers it.
         if (run.author.learning && run.author.role === "prover") {
           const current = await detail();
 

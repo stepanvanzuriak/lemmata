@@ -48,7 +48,6 @@ export const chatMessage = sqliteTable(
     }),
     target: text(),
     cards: text({ mode: "json" }).$type<string[]>(),
-    /** The reset that hid this message from the chat; null while shown. */
     archivedBy: text("archived_by"),
     createdAt: text("created_at").notNull().$defaultFn(isoNow),
   },
@@ -66,7 +65,6 @@ export type ChatMessage = Omit<z.infer<typeof chatMessageSchema>, "cards"> & {
   cards: string[] | null;
 };
 
-/** One agent run as the chat recorded it: the request and the reply (either may be missing). */
 export type CardExchange = {
   request: ChatMessage | null;
   reply: ChatMessage | null;

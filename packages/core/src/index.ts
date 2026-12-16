@@ -56,6 +56,13 @@ export {
   type ModuleCard,
   type ModuleKind,
 } from "./modules.js";
+export {
+  assertPackages,
+  isPackage,
+  MAX_PACKAGES,
+  PackageError,
+  packagesOf,
+} from "./packages.js";
 export { ulid, isoNow } from "./ids.js";
 export { addAttemptEvent, listAttemptEvents } from "./transcripts.js";
 

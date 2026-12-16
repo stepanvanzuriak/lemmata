@@ -67,11 +67,6 @@ export function keepReason(
   return null;
 }
 
-/**
- * Brings an archived card back onto the canvas. Agents write to and link cards by
- * reference even when a reset hid them; leaving such a card hidden would hide
- * the work too. Returns whether the card was archived.
- */
 export async function restoreIfArchived(db: Db, card: CanvasNode) {
   if (!isArchived(card)) {
     return false;
@@ -80,13 +75,6 @@ export async function restoreIfArchived(db: Db, card: CanvasNode) {
   return true;
 }
 
-/**
- * When an attack fails, the checks that only it needed and that never passed
- * (a main claim left with sorry, an unrun or failing check) are archived with it:
- * left on the canvas they read as open obligations of an abandoned route. Passed
- * checks stay, since they explain the failure, and so do checks linked to any
- * other live card.
- */
 export async function archiveFailedAttackChecks(
   db: Db,
   run: RunContext,

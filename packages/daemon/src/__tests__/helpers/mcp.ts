@@ -44,11 +44,6 @@ export type Step = (
   options: StartOptions,
 ) => Promise<RunEvent[]>;
 
-/**
- * An agent that knows only its start options: it reports a session (resumed or new),
- * runs scripted MCP tool calls and replies. `app` is a getter because the app is built
- * with this adapter.
- */
 export class ScriptedAgent implements AgentAdapter {
   readonly name = "scripted";
   readonly models = [{ id: "fast", label: "Fast" }];
@@ -87,7 +82,6 @@ export class ScriptedAgent implements AgentAdapter {
   }
 }
 
-/** Parses a finished SSE body into chat events. */
 export function parseSse(body: string): ChatEvent[] {
   return body
     .split("\n\n")

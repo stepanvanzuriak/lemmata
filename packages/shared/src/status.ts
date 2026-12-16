@@ -210,11 +210,6 @@ export function cardStatus(
   }
 }
 
-/**
- * What the linked hypotheses already decide for a goal or an open hypothesis: refuted when a
- * refuted-by hypothesis is supported, supported when every depends-on hypothesis is. Null when
- * they decide nothing yet, the card is settled, or the user dismissed the suggestion. Archived links do not count.
- */
 export function settleReady(
   card: CanvasNode,
   graph: CanvasGraph,

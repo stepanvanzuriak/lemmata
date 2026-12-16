@@ -9,7 +9,6 @@ it("parses events split across chunks", () => {
   const parser = new SseParser();
   const events = [];
 
-  // One character at a time, so "\r\n" pairs are split too.
   for (const char of body) {
     events.push(...parser.push(char));
   }

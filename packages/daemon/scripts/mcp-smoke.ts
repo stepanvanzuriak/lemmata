@@ -1,6 +1,3 @@
-// Real agent check, not part of `yarn test`: `yarn workspace daemon mcp-smoke`.
-// Starts a daemon on a scratch workspace, gives a Haiku run the canvas tools and their
-// server instructions, and prints the canvas afterwards.
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

@@ -107,7 +107,6 @@ function Row({
   );
 }
 
-/** The daemon sets Mathlib up itself once Lean is found; this shows how far it got. */
 function MathlibRow({
   status,
   lean,

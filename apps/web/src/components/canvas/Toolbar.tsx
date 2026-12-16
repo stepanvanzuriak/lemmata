@@ -17,7 +17,6 @@ const TOOLS: {
   kind: CreatableKind;
   label: string;
   icon: ReactNode;
-  /** Only in learning projects. */
   learning?: boolean;
 }[] = [
   {

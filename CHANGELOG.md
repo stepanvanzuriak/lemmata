@@ -5,6 +5,15 @@ the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Python cards list the PyPI packages they need, such as `scipy` or `scipy>=1.10,<2`, and uv installs them for the run.
+  Cards importing a module get its packages too. `check_python` and `search_python` take the same list.
+
+### Changed
+
+- Clicking a project with a single canvas opens that canvas. **All canvases** still shows the list.
+
 ## [0.3.0] - 2026-12-15
 
 ### Added

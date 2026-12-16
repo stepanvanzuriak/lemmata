@@ -17,7 +17,6 @@ export function ModelSelect({
 }) {
   const { data: models = [], error, isPending } = useModels();
   const { data: settings } = useSettings();
-  // Older agents saved only a model ID; show their original provider's model.
   const selected =
     value && !value.includes(":") && settings
       ? `${settings.agent}:${value}`

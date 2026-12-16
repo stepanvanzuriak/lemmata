@@ -13,6 +13,7 @@ import {
 } from "./db/schema.js";
 import { isoNow } from "./ids.js";
 import { assertModuleName } from "./modules.js";
+import { assertPackages } from "./packages.js";
 
 export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 export type Executor = Db | Tx;
@@ -151,6 +152,7 @@ export async function addNode(db: Db, input: NodeInput): Promise<CanvasNode> {
       kind: input.kind,
       name: input.payload?.module,
     });
+    assertPackages(input.kind, input.payload?.packages);
     const [row] = await tx
       .insert(canvasNode)
       .values({
@@ -203,7 +205,17 @@ export async function updateNode(
       }
     }
 
-    if ("source" in patch && patch.source !== previous.source) {
+    if ("packages" in patch) {
+      assertPackages(current.kind, patch.packages);
+      if (!(patch.packages as string[] | null | undefined)?.length) {
+        delete payload.packages;
+      }
+    }
+
+    if (
+      ("source" in patch && patch.source !== previous.source) ||
+      JSON.stringify(payload.packages) !== JSON.stringify(previous.packages)
+    ) {
       delete payload.run;
     }
 
@@ -327,16 +339,8 @@ export async function deleteEdge(
   return row;
 }
 
-/** Claims that make sense as a canvas goal; keep in step with BRANCHABLE_KINDS in shared. */
 const BRANCHABLE = new Set(["hypothesis", "attack", "statement", "note"]);
 
-/**
- * Split a card and everything below it (following edges from source to target)
- * into a new canvas linked back to this one. The cards and the edges between
- * them move, and a link card takes the card's place here; edges into or out of the card itself move to the link, and other edges that crossed the split are dropped. Module cards
- * are importable project-wide, so moving one does not break its importers. The moved card becomes the new
- * canvas's goal.
- */
 export function branchCanvas(
   db: Db,
   nodeId: string,
@@ -423,13 +427,11 @@ export function branchCanvas(
           .set({ canvasId })
           .where(eq(canvasEdge.id, edge.id));
       } else if (to && edge.toNode === root.id) {
-        // Whatever led to the card now leads to its link.
         await tx
           .update(canvasEdge)
           .set({ toNode: link!.id })
           .where(eq(canvasEdge.id, edge.id));
       } else if (from && edge.fromNode === root.id) {
-        // Whatever the card led to is now led to by its link.
         await tx
           .update(canvasEdge)
           .set({ fromNode: link!.id })
@@ -439,7 +441,6 @@ export function branchCanvas(
       }
     }
 
-    // The moved card becomes the goal of the new canvas.
     const { label: _label, ...rootPayload } = parsePayload(root.payload);
     const status = ["proved", "disproved"].includes(String(rootPayload.status))
       ? rootPayload.status

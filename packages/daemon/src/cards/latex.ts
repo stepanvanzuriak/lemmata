@@ -25,7 +25,6 @@ function escaped(text: string, offset: number): boolean {
   return slashes % 2 === 1;
 }
 
-/** Check rendered prose, leaving code examples and executable fields alone. */
 export function validateCardLatex(fields: CardFields): void {
   for (const field of ["title", "text", "markdown"] as const) {
     const text = fields[field];

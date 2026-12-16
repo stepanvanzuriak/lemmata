@@ -16,7 +16,6 @@ function overlaps(a: Box, b: Box) {
   );
 }
 
-/** Lay out the new parent-child pair, then find nearby space among fixed cards. */
 export async function freeSpot(
   nodes: CanvasNode[],
   parent: CanvasNode | undefined,
@@ -44,8 +43,6 @@ export async function freeSpot(
     spot.y = parent.y + suggested.y - anchor.y;
   }
 
-  // Search obstacle boundaries in nearby columns. A crowded column should not
-  // send a card thousands of pixels above or below the card it belongs to.
   const columns = [
     ...new Set([
       spot.x,

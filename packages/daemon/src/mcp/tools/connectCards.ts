@@ -30,7 +30,6 @@ export const registerConnectCards: RegisterTool = (
           toNode: target.id,
           kind,
         });
-        // A link to a hidden card would be invisible; bring the card back.
         const restored = [];
         for (const card of [source, target]) {
           if (await restoreIfArchived(db, card)) {

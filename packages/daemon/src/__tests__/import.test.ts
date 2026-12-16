@@ -33,7 +33,6 @@ async function exported(db: Db, projectId: string, workspaceDir: string) {
 
 function bytes(data: Uint8Array): AsyncIterable<Uint8Array> {
   return (async function* () {
-    // Small chunks, so entries straddle reads the way an upload does.
     for (let i = 0; i < data.length; i += 1000) {
       yield data.subarray(i, i + 1000);
     }
@@ -135,7 +134,6 @@ it("round-trips a project into a new folder with fresh, consistent ids", async (
   const hypothesis = canvas!.nodes.find((n) => n.kind === "hypothesis")!;
   const [agent] = canvas!.agents;
 
-  // References inside payloads follow the new ids; the claim is released.
   expect(JSON.parse(hypothesis.payload)).toEqual({
     title: "odd",
     evidence: [python.id],
@@ -174,7 +172,6 @@ it("round-trips a project into a new folder with fresh, consistent ids", async (
     ),
   ).toBe("png-bytes");
 
-  // The original is untouched.
   expect(
     (await listAttemptEvents(db, old.attempt.id, 0, 1000)).at(-1)!.data,
   ).toEqual({ i: 449, card: old.a.id });
@@ -289,7 +286,7 @@ it("remaps hand-made ids that aren't ULIDs", async () => {
   });
   const ids = canvas!.nodes.map((node) => node.id);
 
-  expect(ids).toHaveLength(4); // goal, python, hypothesis, odd
+  expect(ids).toHaveLength(4);
   expect(ids).not.toContain(odd.id);
   expect(canvas!.edges).toHaveLength(2);
   canvas!.edges.forEach((edge) => {

@@ -13,11 +13,6 @@ const EVENT_PAGE = 500;
 
 type Entry = {
   name: string;
-  /**
-   * Already-compressed files (PNGs) skip compression. Still a deflate entry,
-   * not a stored one: a streaming unzip can't find the end of a stored entry
-   * whose size it doesn't know yet.
-   */
   store?: boolean;
   chunks: AsyncIterable<Uint8Array> | Iterable<Uint8Array>;
 };
@@ -29,7 +24,6 @@ const file = (name: string, value: unknown): Entry => ({
   chunks: [json(value)],
 });
 
-/** Streams a JSON array one element at a time, so large lists never sit in one string. */
 async function* jsonArray<T>(items: AsyncIterable<T>) {
   let first = true;
 
@@ -60,11 +54,6 @@ async function* canvases(db: Db, projectId: string) {
   }
 }
 
-/**
- * One attempt's transcript as JSON lines, read a page at a time: transcripts
- * are by far the bulk of a project and can run to hundreds of megabytes.
- * `data` is stored as JSON text already, so it is spliced in unparsed.
- */
 async function* transcript(db: Db, attemptId: string) {
   let after = 0;
 
@@ -165,7 +154,6 @@ async function* entries(
   yield* figures(workspaceDir, nodeIds);
 }
 
-/** Feeds entries into a streaming zip, one chunk per pull, so a slow reader holds back the database reads. */
 function zipStream(source: AsyncIterable<Entry>): ReadableStream<Uint8Array> {
   let zip!: Zip;
   let produced = 0;
@@ -205,8 +193,6 @@ function zipStream(source: AsyncIterable<Entry>): ReadableStream<Uint8Array> {
         }
       });
     },
-    // The stream won't pull again after a pull that enqueued nothing, and the
-    // deflater often buffers a chunk, so pump until output appears.
     async pull(controller) {
       try {
         const before = produced;
@@ -226,12 +212,6 @@ function zipStream(source: AsyncIterable<Entry>): ReadableStream<Uint8Array> {
   });
 }
 
-/**
- * Packs a project into a zip stream: its rows (canvases with their cards,
- * links, agents and chat; attempts; memory) as JSON, each attempt's
- * transcript as JSON lines, and each card's figures. Returns null when the
- * project doesn't exist.
- */
 export async function exportProject(
   db: Db,
   projectId: string,

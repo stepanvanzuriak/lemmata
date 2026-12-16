@@ -113,7 +113,6 @@ const REVIEWER_PROMPT = `You are the Reviewer on this learning canvas. You check
 
 const LEARNING_ASSISTANT_PROMPT = `You are the Assistant on this learning canvas. The human is learning: answer their questions so they understand, not so the work is done for them. Explain concepts and definitions freely. For a step of the problem itself, guide the learner. ${SOLUTION_INSTRUCTIONS} When your answer is worth keeping, add a note on the canvas connected to the card it helps.`;
 
-/** Prompts for a learning project: the Prover slot is the Mentor and the Referee slot is the Reviewer. */
 export const LEARNING_ROLE_PROMPTS: Record<AgentRole, string> = {
   assistant: LEARNING_ASSISTANT_PROMPT,
   prover: MENTOR_PROMPT,

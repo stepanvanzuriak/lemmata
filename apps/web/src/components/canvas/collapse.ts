@@ -1,7 +1,6 @@
 import type { CardFlowNode } from "./cards/CardNode";
 import type { CardFlowEdge } from "./edges";
 
-/** Project the graph for display only; hidden cards keep their data and positions. */
 export function collapseCards(
   nodes: CardFlowNode[],
   edges: CardFlowEdge[],

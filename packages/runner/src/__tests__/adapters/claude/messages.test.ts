@@ -53,7 +53,7 @@ it("counts usage for a repeated message id once", () => {
 it("skips unknown lines", () => {
   const seen = new Set<string>();
 
-  expect(mapClaudeLine(lines[2], seen)).toEqual([]); // rate_limit_event
+  expect(mapClaudeLine(lines[2], seen)).toEqual([]);
   expect(mapClaudeLine("nonsense", seen)).toEqual([]);
   expect(mapClaudeLine({ type: "something_new" }, seen)).toEqual([]);
 });

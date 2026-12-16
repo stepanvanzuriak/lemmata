@@ -30,7 +30,6 @@ const HEIGHT: Partial<Record<NodeKind, number>> = {
   task: 200,
 };
 
-/** Use saved measurements when available; otherwise estimate by card kind. */
 export function cardSize(
   node: Pick<CanvasNode, "kind"> & Partial<Pick<CanvasNode, "w" | "h">>,
 ) {
@@ -40,11 +39,6 @@ export function cardSize(
   };
 }
 
-/**
- * ELK's layered algorithm (the one React Flow's docs recommend for directed graphs):
- * left to right by dependency, real card sizes, fewer crossings, creation order kept
- * where it costs nothing so repeated layouts stay stable.
- */
 const OPTIONS: LayoutOptions = {
   "elk.algorithm": "layered",
   "elk.direction": "RIGHT",
@@ -61,17 +55,14 @@ type Elk = { layout: (graph: ElkNode) => Promise<ElkNode> };
 
 let elk: Promise<Elk> | null = null;
 
-/** ELK is ~1.4 MB; it loads the first time someone lays out a canvas. */
 function loadElk() {
   elk ??= import("elkjs/lib/elk.bundled.js").then(({ default: ELK }) => {
-    // ELK's CommonJS export is a constructor in both Node and the browser bundle.
     const Constructor = ELK as unknown as new () => Elk;
     return new Constructor();
   });
   return elk;
 }
 
-/** Top-left positions for every node; edges to unknown nodes and self-loops are ignored. */
 export async function tidyLayout(
   nodes: LayoutNode[],
   edges: LayoutEdge[],
