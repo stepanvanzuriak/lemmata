@@ -1,7 +1,10 @@
 import {
   addMessage,
   archiveMessages,
+  attemptTitle,
+  findContinuation,
   lastSessionId,
+  savePartialReply,
   listAgents,
   listAttempts,
   type CanvasAgent,
@@ -9,24 +12,49 @@ import {
 } from "core";
 import {
   createAdapter,
+  INTERRUPTED,
   runAttempt,
   type AgentAdapter,
   type RunEvent,
 } from "runner";
-import type { CanvasDetail, ChatEvent, ChatRequest, RunInfo } from "shared";
+import {
+  answerNotes,
+  isHumanRoute,
+  type CanvasDetail,
+  type ChatEvent,
+  type ChatRequest,
+  type RunInfo,
+} from "shared";
 import {
   claim,
   ConflictError,
-  attackParent,
+  routeParent,
   expandCommand,
   findTarget,
   parseCommand,
   release,
 } from "./agents.js";
+import {
+  appChangeLine,
+  appSource,
+  changedFiles,
+  DEV_ALLOWED,
+  DEV_MAX_TURNS,
+  DEV_TOOLS,
+  dirtyFiles,
+  REPO_ROOT,
+  WRITING_TOOLS,
+} from "./devRun.js";
 import { describeCanvas } from "./cards/describe.js";
 import { findCard } from "./cards/find.js";
 import { frontierContext, stalledProverRuns } from "./cards/frontier.js";
 import { loadDetail } from "./cards/load.js";
+import {
+  humanRouteGuide,
+  isPendingHumanRoute,
+  MAX_OPEN_HUMAN_ROUTES,
+  pendingHumanWork,
+} from "./cards/humanRoutes.js";
 import { archiveNodes } from "./cards/archive.js";
 import { literatureCardFor } from "./cards/literature.js";
 import {
@@ -39,7 +67,7 @@ import { memoryPreamble } from "./memory.js";
 import { mcpConfigFor, registerRun, unregisterRun } from "./mcp/registry.js";
 import { instructionsFor } from "./mcp/instructions.js";
 import type { ToolDeps } from "./mcp/tools/index.js";
-import { LEARNING_ROLE_PROMPTS, ROLE_PROMPTS } from "./roles.js";
+import { appSourceInstructions, ROLE_PROMPTS } from "./roles.js";
 import { isFinished, preprintDir } from "./preprint/store.js";
 import { projectDir } from "./runCard.js";
 import { parseTask, taskPrompt } from "./tasks.js";
@@ -50,7 +78,13 @@ export const DEFAULT_MAX_TOKENS = 1_000_000;
 
 export const MAX_TURNS = 30;
 
-const ROLE_MAX_TURNS: Partial<Record<string, number>> = { referee: 12 };
+const ROLE_MAX_TURNS: Partial<Record<string, number>> = {
+  referee: 12,
+  dev: DEV_MAX_TURNS,
+};
+
+/** Under yarn dev these may also edit the app's source while they work. */
+const APP_EDITING_ROLES = new Set<string>(["assistant", "prover"]);
 
 const UNCAPPED_ROLES = new Set<string>(["export"]);
 
@@ -65,12 +99,37 @@ export type ChatDeps = ToolDeps & {
 
 export type Emit = (event: ChatEvent) => Promise<void>;
 
-type ActiveRun = { controller: AbortController; info: RunInfo };
+type ActiveRun = {
+  controller: AbortController;
+  info: RunInfo;
+  finished?: Promise<void>;
+};
 
 const active = new Map<string, Map<string, ActiveRun>>();
 
 export function activeRuns(canvasId: string): RunInfo[] {
   return [...(active.get(canvasId)?.values() ?? [])].map(({ info }) => info);
+}
+
+const allRuns = () =>
+  [...active.values()].flatMap((runs) => [...runs.values()]);
+
+export const runCount = () => allRuns().length;
+
+const INTERRUPT_WAIT_MS = 4000;
+
+/** Stops every run so that it can be continued, and waits for it to be saved. */
+export async function interruptRuns() {
+  const runs = allRuns();
+
+  if (runs.length === 0) {
+    return;
+  }
+  runs.forEach(({ controller }) => controller.abort(INTERRUPTED));
+  await Promise.race([
+    Promise.all(runs.map((run) => run.finished)),
+    new Promise((resolve) => setTimeout(resolve, INTERRUPT_WAIT_MS).unref()),
+  ]);
 }
 
 export function abortRuns(canvasId: string, runKey?: string): number {
@@ -89,13 +148,25 @@ export function abortRuns(canvasId: string, runKey?: string): number {
 }
 
 export const STUCK_NUDGE =
-  "You changed nothing on the canvas. Record what you learned on the target card: the exact obstruction and the most promising next step. Add a new card only if it is a concrete check or a sub-lemma that is clearly easier than the target; do not add one just to show progress. Then reply in two sentences.";
+  "You changed nothing on the canvas. Record on the target card the exact obstruction and the most promising next step. Add a card only for a concrete check or a clearly easier sub-lemma. Then reply in two sentences.";
 
 export const UNFINISHED_NUDGE =
   "The preprint is not finished: finish_preprint has not accepted it yet. Continue from the drafts (read_preprint shows them), fix what finish_preprint reports, and stop only when it succeeds.";
 
+const STOPPED: Record<string, string> = {
+  stopped_budget: "it reached its token cap",
+  stopped_turns: "it reached its turn limit",
+  interrupted: "the app restarted",
+};
+
+const continuePrompt = (reason: string, prompt: string) =>
+  `Your last run stopped before it finished because ${reason}. Continue from where you stopped and do not repeat finished work. If only your final reply was left, give it in full: the user has not seen it. The task, for reference:\n\n${prompt}`;
+
+const SESSION_GONE =
+  "The stopped session is no longer available, so this run starts again from what is on the canvas.";
+
 const staleNotice = (canvas: string) =>
-  `This session continues an earlier run, and the canvas has changed since. What you remember of it may be out of date: cards were added and hypotheses settled. This is the canvas now; trust it over your memory.\n\n${canvas}`;
+  `This session continues an earlier run. The canvas may have changed since; trust this current state over your memory.\n\n${canvas}`;
 
 export class CanvasNotFound extends Error {}
 
@@ -122,6 +193,34 @@ const usageTokens = (event: Extract<RunEvent, { type: "usage" }>) =>
   event.usage.cacheRead +
   event.usage.cacheWrite;
 
+async function continuationOf(
+  deps: ChatDeps,
+  canvasId: string,
+  attemptId: string,
+) {
+  const found = await findContinuation(deps.db, canvasId, attemptId);
+
+  if (!found || !STOPPED[found.attempt.status]) {
+    throw new ConflictError(
+      "not_continuable",
+      "Only a run that hit a limit or was interrupted can be continued.",
+    );
+  }
+  if (!found.latest) {
+    throw new ConflictError(
+      "not_continuable",
+      "This run has already been continued or followed by a newer one.",
+    );
+  }
+  if (parseTask(found.request.text)?.role === "reset") {
+    throw new ConflictError(
+      "not_continuable",
+      "A stopped reset cannot be continued, because it would archive the cards it already wrote. Send /reset again.",
+    );
+  }
+  return found;
+}
+
 export async function startChat(
   deps: ChatDeps,
   canvasId: string,
@@ -137,17 +236,29 @@ export async function startChat(
     throw new CanvasNotFound(`canvas ${canvasId} not found`);
   }
 
-  const learning = canvas.project.mode === "learning";
   const detail = await loadDetail(db, canvasId);
-  const command = parseCommand(request.text);
-  const task = command ? null : parseTask(request.text);
+  const continued =
+    "continueAttemptId" in request
+      ? await continuationOf(deps, canvasId, request.continueAttemptId)
+      : null;
+  const followUp = continued
+    ? "automatic" in request && request.automatic
+      ? ("Resumed" as const)
+      : ("Continue" as const)
+    : undefined;
+  const text = "text" in request ? request.text : continued!.request.text;
+  const command = parseCommand(text);
+  const task = command ? null : parseTask(text);
   let agent: CanvasAgent | undefined;
   let target: CanvasDetail["nodes"][number] | undefined;
 
+  const agents = await listAgents(db, canvasId);
+  // The Assistant's settings also cover tasks such as /literature. Its runs
+  // carry no agent id, so chats from before it had settings stay one thread.
+  const assistant = agents.find((a) => a.role === "assistant");
+
   if (command) {
-    agent = (await listAgents(db, canvasId)).find(
-      (a) => a.role === command.role,
-    );
+    agent = agents.find((a) => a.role === command.role);
     target = findTarget(detail, command);
 
     if (!agent) {
@@ -164,11 +275,46 @@ export async function startChat(
     }
   }
 
-  if (task?.role === "literature" && learning) {
-    throw new ConflictError(
-      "no_agent",
-      "In a learning project you search the literature. Ask the Mentor for a reading task instead.",
-    );
+  if (command && target && isHumanRoute(target)) {
+    const { label, status } = target.payload as {
+      label?: string;
+      status?: string;
+    };
+
+    if (command.role === "prover") {
+      throw new ConflictError(
+        "human_route",
+        `${label ?? "This route"} is yours, so agents do not work on it. Attach a note with your answer and submit it, or hand it to the AI.`,
+      );
+    }
+    if (status !== "submitted") {
+      throw new ConflictError(
+        "human_route",
+        `${label ?? "This route"} has not been submitted for review yet.`,
+      );
+    }
+  }
+
+  if (command?.plan && target) {
+    if (
+      target.kind !== "hypothesis" &&
+      !(target.kind === "goal" && command.plan === "human")
+    ) {
+      throw new ConflictError(
+        "no_target",
+        command.plan === "human"
+          ? "Ask for a human route on the goal or a hypothesis."
+          : "Plan an AI route on a hypothesis.",
+      );
+    }
+    const pending = detail.nodes.filter(isPendingHumanRoute).length;
+
+    if (command.plan === "human" && pending >= MAX_OPEN_HUMAN_ROUTES) {
+      throw new ConflictError(
+        "human_route",
+        `You already have ${pending} open human routes. Finish one or give it to the AI first.`,
+      );
+    }
   }
 
   if (task) {
@@ -187,12 +333,30 @@ export async function startChat(
     }
   }
 
-  const selectedModel = agent ? agent.model : (request.model ?? null);
+  if (task?.role === "dev" && !deps.devMode) {
+    throw new ConflictError(
+      "no_agent",
+      "/dev changes the app's source code, so it works only under yarn dev.",
+    );
+  }
+
+  const settings = agent ?? assistant;
+  // A session belongs to the provider and model that started it.
+  const requested = "text" in request ? (request.model ?? null) : null;
+  const selectedModel = continued
+    ? continued.attempt.model
+    : settings
+      ? settings.model
+      : requested;
   const selection = deps.adapter
     ? null
     : resolveModel(await readSettings(deps.workspaceDir), selectedModel);
   const adapter = deps.adapter?.() ?? createAdapter(selection!.provider);
-  const modelId = selection ? selection.id : selectedModel;
+  const modelId = selection
+    ? selection.id
+    : continued
+      ? selectedModel?.slice(selectedModel.indexOf(":") + 1) || null
+      : selectedModel;
 
   const runKey = agent?.id ?? task?.role ?? "assistant";
   const runs = active.get(canvasId) ?? new Map<string, ActiveRun>();
@@ -206,8 +370,8 @@ export async function startChat(
 
   const role = agent?.role ?? task?.role ?? "assistant";
   const author: Author = agent
-    ? { role: agent.role, agentId: agent.id, learning }
-    : { role, learning };
+    ? { role: agent.role, agentId: agent.id }
+    : { role };
   const run: RunInfo = {
     runKey,
     role,
@@ -215,11 +379,12 @@ export async function startChat(
     target: target?.id ?? null,
   };
   const controller = new AbortController();
-  runs.set(runKey, { controller, info: run });
+  const entry: ActiveRun = { controller, info: run };
+  runs.set(runKey, entry);
   active.set(canvasId, runs);
   const project = canvas.project;
 
-  return async (emit) => {
+  const execute = async (emit: Emit) => {
     let secret: string | null = null;
     let seen = snapshot(detail);
     let reply = "";
@@ -253,8 +418,10 @@ export async function startChat(
           !isArchived(n) &&
           n.kind !== "goal",
       );
+      const waiting = pendingHumanWork(current);
       const replaced = current.nodes.filter(
         (n) =>
+          !waiting.has(n.id) &&
           (before.has(n.id) || isModule(n)) &&
           n.kind !== "goal" &&
           !isArchived(n),
@@ -277,13 +444,15 @@ export async function startChat(
     };
 
     try {
-      const userMessage = await addMessage(db, {
-        canvasId,
-        role: "user",
-        text: request.text,
-        agentId: agent?.id,
-        target: target?.id,
-      });
+      const userMessage =
+        continued?.request ??
+        (await addMessage(db, {
+          canvasId,
+          role: "user",
+          text,
+          agentId: agent?.id,
+          target: target?.id,
+        }));
       await emit({ type: "user", message: userMessage, run });
 
       if (agent && target) {
@@ -301,20 +470,27 @@ export async function startChat(
       }
 
       const parent =
-        target?.kind === "attack" ? attackParent(detail, target) : undefined;
-      const focus = [target?.id, parent?.id, literature?.card.id].filter(
-        (id): id is string => Boolean(id),
-      );
+        target?.kind === "route" ? routeParent(detail, target) : undefined;
+      const focus = [
+        target?.id,
+        parent?.id,
+        literature?.card.id,
+        ...(target && isHumanRoute(target)
+          ? answerNotes(target, detail).map((note) => note.id)
+          : []),
+      ].filter((id): id is string => Boolean(id));
       const runContext: RunContext = {
         canvasId,
         author,
         target: target?.id,
         focus,
         requestId: userMessage.id,
+        humanRoutes: role === "assistant" || command?.plan === "human",
       };
 
-      const resumeSessionId =
-        task || FRESH_ROLES.has(role)
+      let resumeSessionId = continued
+        ? (continued.attempt.sessionId ?? undefined)
+        : task || FRESH_ROLES.has(role)
           ? undefined
           : ((await lastSessionId(
               db,
@@ -326,22 +502,41 @@ export async function startChat(
             )) ?? undefined);
       const promptFor = () => {
         if (command && target) {
-          return expandCommand(command, target, detail, learning);
+          return expandCommand(command, target, detail, project.familiarity);
         }
         if (task && target) {
           return taskPrompt(task, target, literature?.card);
         }
-        return request.text;
+        return text;
       };
       const prompt = promptFor();
-      const firstPrompt = resumeSessionId
-        ? `${staleNotice(describeCanvas(detail, author, focus))}\n\n${prompt}`
-        : prompt;
+      const developing = task?.role === "dev";
+      const firstPrompt = () =>
+        resumeSessionId && developing
+          ? continuePrompt(STOPPED[continued!.attempt.status]!, prompt)
+          : resumeSessionId
+            ? `${staleNotice(describeCanvas(detail, author, focus))}\n\n${continued ? continuePrompt(STOPPED[continued.attempt.status]!, prompt) : prompt}`
+            : prompt;
       let memoryReported = 0;
+      let resumed = Boolean(continued && resumeSessionId);
       secret = registerRun(runContext);
 
-      const cwd = await projectDir(db, canvasId, deps.workspaceDir);
-      const proving = role === "prover" && !learning;
+      const cwd = developing
+        ? REPO_ROOT
+        : await projectDir(db, canvasId, deps.workspaceDir);
+      const editsApp = Boolean(
+        deps.devMode && APP_EDITING_ROLES.has(role) && !command?.plan,
+      );
+      let mayHaveEdited = developing;
+      const filesBefore =
+        developing || editsApp ? await dirtyFiles().catch(() => null) : null;
+      // Compared with the tree before the run, so it can include changes the
+      // developer made meanwhile, but never misses one of the agent's.
+      const appChanges = async () =>
+        filesBefore && mayHaveEdited
+          ? changedFiles(filesBefore, await dirtyFiles())
+          : [];
+      const proving = role === "prover" && !command?.plan;
       const attempts = proving ? await listAttempts(db, { canvasId }) : [];
       const frontier = proving
         ? frontierContext(
@@ -352,34 +547,49 @@ export async function startChat(
             Boolean(command?.instructions),
           )
         : null;
-      const systemPromptAddendum = [
-        `${learning ? "Learning project" : "Project"}: ${project.title}\n${project.statement}`,
-        await memoryPreamble(db, project.id),
-        (learning ? LEARNING_ROLE_PROMPTS : ROLE_PROMPTS)[role],
-        frontier,
-        resumeSessionId
-          ? null
-          : `Canvas at the start of this run:\n${describeCanvas(await loadDetail(db, canvasId), author, focus)}`,
-      ]
-        .filter(Boolean)
-        .join("\n\n");
-      const uncapped = UNCAPPED_ROLES.has(role);
-      const mcpServers = mcpConfigFor(secret, deps.port());
-      const attemptOnce = (nudge?: { prompt: string; sessionId: string }) =>
-        runAttempt(
+      const memory = await memoryPreamble(db, project.id);
+      // A /dev run sees only the user's request, not the canvas.
+      const systemPromptFor = async () =>
+        developing
+          ? ROLE_PROMPTS.dev
+          : [
+              `Project: ${project.title}\n${project.statement}`,
+              memory,
+              ROLE_PROMPTS[role],
+              role === "assistant"
+                ? `When the user asks for a human route: ${humanRouteGuide(project.familiarity)}`
+                : null,
+              frontier,
+              editsApp ? appSourceInstructions(REPO_ROOT) : null,
+              resumeSessionId
+                ? null
+                : `Canvas at the start of this run:\n${describeCanvas(await loadDetail(db, canvasId), author, focus)}`,
+            ]
+              .filter(Boolean)
+              .join("\n\n");
+      const uncapped = UNCAPPED_ROLES.has(role) || Boolean(settings?.unlimited);
+      let responded = false;
+      const mcpServers = developing ? {} : mcpConfigFor(secret, deps.port());
+      const attemptOnce = async (nudge?: {
+        prompt: string;
+        sessionId: string;
+      }) => {
+        const systemPromptAddendum = await systemPromptFor();
+        return runAttempt(
           {
             db,
             adapter,
             projectId: project.id,
             canvasId,
-            title: request.text.slice(0, 80),
+            title: attemptTitle(text, followUp),
             maxTokens: uncapped
               ? Infinity
-              : (agent?.tokenCap ?? DEFAULT_MAX_TOKENS),
+              : (settings?.tokenCap ?? DEFAULT_MAX_TOKENS),
             signal: controller.signal,
+            requestId: userMessage.id,
             transcript: deps.devMode
               ? {
-                  request: request.text,
+                  request: text,
                   userMessageId: userMessage.id,
                   role,
                   agentId: agent?.id,
@@ -393,7 +603,7 @@ export async function startChat(
             },
             options: {
               cwd,
-              prompt: nudge?.prompt ?? firstPrompt,
+              prompt: nudge?.prompt ?? firstPrompt(),
               resumeSessionId: nudge?.sessionId ?? resumeSessionId,
               model: modelId
                 ? { provider: adapter.name, id: modelId }
@@ -401,16 +611,31 @@ export async function startChat(
               systemPromptAddendum,
               maxTurns: uncapped
                 ? undefined
-                : (ROLE_MAX_TURNS[role] ?? MAX_TURNS),
+                : editsApp && role === "assistant"
+                  ? DEV_MAX_TURNS
+                  : (ROLE_MAX_TURNS[role] ?? MAX_TURNS),
               mcpServers,
+              ...((developing || editsApp) && {
+                tools: DEV_TOOLS,
+                editable: appSource(deps.workspaceDir),
+                permissions: {
+                  mode: "default" as const,
+                  allowedTools: DEV_ALLOWED,
+                },
+              }),
             },
           },
           async (event) => {
+            if (event.type !== "error" && event.type !== "done") {
+              responded = true;
+            }
             if (event.type === "text") {
               reply += event.text;
+              await savePartialReply(db, runContext.attemptId!, reply);
               await emit({ type: "text", text: event.text });
             }
             if (event.type === "tool_use") {
+              mayHaveEdited ||= WRITING_TOOLS.has(event.name);
               await emit({
                 type: "tool_use",
                 name: event.name,
@@ -434,20 +659,29 @@ export async function startChat(
               tokens += usageTokens(event);
               await emit({ type: "usage", tokens });
             }
-            if (event.type === "error") {
+            if (event.type === "error" && (responded || !resumed)) {
               await emit({ type: "error", message: event.message });
             }
           },
         );
+      };
 
       touched.clear();
       let attempt = await attemptOnce();
+
+      if (resumed && attempt.status === "error" && !responded) {
+        resumed = false;
+        resumeSessionId = undefined;
+        await emit({ type: "warning", message: SESSION_GONE });
+        attempt = await attemptOnce();
+      }
 
       if (
         proving &&
         attempt.status === "done" &&
         touched.size === 0 &&
-        attempt.sessionId
+        attempt.sessionId &&
+        (await appChanges()).length === 0
       ) {
         reply += "\n\n";
         await emit({ type: "text", text: "\n\n" });
@@ -484,10 +718,20 @@ export async function startChat(
         await finishReset(attempt, userMessage);
       }
 
-      if (attempt.status === "stopped_budget") {
+      const files = await appChanges();
+
+      if (files.length > 0) {
+        const line = `\n\n${appChangeLine(files)}`;
+        reply += line;
+        await emit({ type: "text", text: line });
+      }
+
+      const limit = STOPPED[attempt.status];
+
+      if (limit) {
         await emit({
           type: "warning",
-          message: "Stopped: the run passed its token or turn cap.",
+          message: `Stopped: ${limit}.`,
         });
       }
 
@@ -507,7 +751,11 @@ export async function startChat(
         await release(db, target.id, agent);
       }
       await emitChanges();
-      await emit({ type: "done", status: attempt.status, message });
+      await emit({
+        type: "done",
+        status: attempt.status,
+        message: { ...message, attemptStatus: attempt.status },
+      });
     } catch (error) {
       if (agent && target) {
         await release(db, target.id, agent).catch(() => {});
@@ -524,4 +772,6 @@ export async function startChat(
       runs.delete(runKey);
     }
   };
+
+  return (emit) => (entry.finished = execute(emit));
 }

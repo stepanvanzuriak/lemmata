@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "react-router";
-import { Card, Chip, Typography } from "@heroui/react";
+import { Card, Typography } from "@heroui/react";
 import { formatDistanceToNow, parseISO } from "date-fns";
 import type { Project } from "shared";
 import { paths } from "../../lib/paths";
@@ -36,11 +36,6 @@ export function ProjectCard({ project }: { project: Project }) {
               <Markdown inline>{project.title}</Markdown>
             </Link>
           </Card.Title>
-          {project.mode === "learning" && (
-            <Chip size="sm" variant="soft" color="accent">
-              Learning
-            </Chip>
-          )}
           {project.dir && (
             <Typography type="body-xs" className="font-mono text-lm-muted">
               {project.dir}

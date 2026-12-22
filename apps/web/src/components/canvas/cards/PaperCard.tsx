@@ -1,5 +1,5 @@
 import { Markdown } from "../../common/Markdown";
-import { KIND_LABELS, paperOf } from "../kinds";
+import { KIND_LABELS, paperCitation, paperOf } from "../kinds";
 import { Card, Header, StatusChip, type CardProps } from "./Card";
 
 const SHOWN_AUTHORS = 3;
@@ -15,6 +15,7 @@ export function PaperCard({ node, status }: CardProps) {
   const p = paperOf(node);
   const year = p.published?.slice(0, 4);
   const sections = p.source?.sections.length;
+  const cite = paperCitation(node);
 
   return (
     <Card status={status} className="w-80 gap-1.5 border-lm-line px-3.5 py-3">
@@ -33,14 +34,14 @@ export function PaperCard({ node, status }: CardProps) {
         </span>
       )}
       <div className="flex items-center gap-2 text-[11px] text-lm-muted">
-        {p.url && (
+        {cite.href && (
           <a
-            href={p.url}
+            href={cite.href}
             target="_blank"
             rel="noreferrer"
-            className="nodrag nopan font-mono text-lm-accent-ink no-underline hover:underline"
+            className="nodrag nopan truncate font-mono text-lm-accent-ink no-underline hover:underline"
           >
-            arXiv:{p.arxivId}
+            {cite.label}
           </a>
         )}
         {sections !== undefined && (

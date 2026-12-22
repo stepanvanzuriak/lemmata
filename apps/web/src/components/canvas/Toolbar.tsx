@@ -5,19 +5,16 @@ import {
   BookOpen,
   ArrowRotateLeft,
   ArrowDownToLine,
-  BroomMotion,
   FilePlus,
   LayoutCellsLarge,
   Sticker,
 } from "@gravity-ui/icons";
-import { useLearning } from "../../lib/learning";
 import type { CreatableKind } from "./kinds";
 
 const TOOLS: {
   kind: CreatableKind;
   label: string;
   icon: ReactNode;
-  learning?: boolean;
 }[] = [
   {
     kind: "statement",
@@ -30,14 +27,19 @@ const TOOLS: {
     icon: <span className="text-[17px] font-semibold">H</span>,
   },
   {
-    kind: "attack",
-    label: "Add attack",
+    kind: "route",
+    label: "Add route",
     icon: <span className="text-[17px] font-semibold">A</span>,
   },
   {
     kind: "python",
     label: "Add Python cell",
     icon: <span className="font-mono text-[13px]">py</span>,
+  },
+  {
+    kind: "cpp",
+    label: "Add C++ cell",
+    icon: <span className="font-mono text-[12px]">c++</span>,
   },
   {
     kind: "lean",
@@ -48,12 +50,6 @@ const TOOLS: {
     kind: "note",
     label: "Add note",
     icon: <Sticker width={18} height={18} aria-hidden="true" />,
-  },
-  {
-    kind: "task",
-    label: "Add task",
-    icon: <span className="text-[17px] font-semibold">T</span>,
-    learning: true,
   },
 ];
 
@@ -92,7 +88,6 @@ function ActionButton({
 export function Toolbar({
   onCreate,
   onTidy,
-  onCleanup,
   onReset,
   onLiterature,
   onAddPaper,
@@ -101,23 +96,19 @@ export function Toolbar({
 }: {
   onCreate: (kind: CreatableKind) => void;
   onTidy: VoidFunction;
-  onCleanup?: VoidFunction;
   onReset?: VoidFunction;
   onLiterature?: VoidFunction;
   onAddPaper?: VoidFunction;
   onExport?: VoidFunction;
   isPending?: boolean;
 }) {
-  const learning = useLearning();
-  const tools = TOOLS.filter((tool) => !tool.learning || learning);
-
   return (
     <ToolbarRoot
       aria-label="Canvas tools"
       orientation="vertical"
       className="flex flex-col gap-0.5 rounded-[10px] border border-lm-line bg-lm-surface p-1 shadow-[0_2px_8px_rgba(20,22,26,0.06)]"
     >
-      {tools.map(({ kind, label, icon }) => (
+      {TOOLS.map(({ kind, label, icon }) => (
         <Tooltip key={kind} delay={300}>
           <Button
             isIconOnly
@@ -141,14 +132,6 @@ export function Toolbar({
         <LayoutCellsLarge width={18} height={18} aria-hidden="true" />
       </ActionButton>
       <ActionButton
-        label="Clean up canvas"
-        hint="Clean up: summarize notes per hypothesis and archive dead ends (/tidy)"
-        isDisabled={!onCleanup}
-        onPress={() => onCleanup?.()}
-      >
-        <BroomMotion width={18} height={18} aria-hidden="true" />
-      </ActionButton>
-      <ActionButton
         label="Reset canvas"
         hint="Reset: keep only a few key points and archive everything else (/reset)"
         isDisabled={!onReset}
@@ -166,7 +149,7 @@ export function Toolbar({
       </ActionButton>
       <ActionButton
         label="Add paper"
-        hint="Add an arXiv paper by id or link, attached to the selected card or the goal"
+        hint="Add a paper (arXiv id, or a PDF, LaTeX or GitHub link) or a GitHub repository, attached to the selected card or the goal"
         isDisabled={!onAddPaper}
         onPress={() => onAddPaper?.()}
       >

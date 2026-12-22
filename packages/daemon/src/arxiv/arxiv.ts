@@ -20,7 +20,12 @@ import {
   USER_AGENT,
 } from "./constants.js";
 import { isRawQuery, searchTerms, toSearchQuery } from "./query.js";
-import { unpackSource, type PaperSource, type SourceFile } from "./source.js";
+import {
+  mainTexOf,
+  unpackSource,
+  type PaperSource,
+  type SourceFile,
+} from "./source.js";
 
 export type FetchFn = typeof fetch;
 
@@ -110,17 +115,7 @@ export class HttpArxivClient implements ArxivClient {
       throw new ArxivError(`arXiv has no TeX source for ${clean}.`);
     }
 
-    const texFiles = files.filter(({ name }) => name.endsWith(".tex"));
-    const decoder = new TextDecoder("utf-8");
-    const largest = texFiles.reduce<SourceFile | undefined>(
-      (best, file) =>
-        !best || file.data.length > best.data.length ? file : best,
-      undefined,
-    );
-    const file =
-      texFiles.find(({ data }) =>
-        decoder.decode(data).includes("\\documentclass"),
-      ) ?? largest;
+    const file = mainTexOf(files);
 
     if (!file) {
       throw new ArxivError(`arXiv has no TeX source for ${clean}.`);

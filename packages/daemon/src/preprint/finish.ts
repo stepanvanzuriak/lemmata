@@ -28,7 +28,7 @@ const list = (heading: string, items: string[]) =>
 async function loadFigures(
   paths: Set<string>,
   detail: CanvasDetail,
-  workspaceDir: string,
+  root: string,
 ) {
   const cards = new Set(detail.nodes.map((node) => node.id));
   const files = new Map<string, Uint8Array>();
@@ -38,9 +38,7 @@ async function loadFigures(
     const [, cardId, name] = path.match(FIGURE) ?? [];
     const bytes =
       cardId && name && cards.has(cardId)
-        ? await readFile(join(figuresDir(workspaceDir, cardId), name)).catch(
-            () => null,
-          )
+        ? await readFile(join(figuresDir(root, cardId), name)).catch(() => null)
         : null;
 
     if (bytes) {
@@ -58,12 +56,12 @@ export async function finishPreprint({
   dir,
   detail,
   run,
-  workspaceDir,
+  root,
 }: {
   dir: string;
   detail: CanvasDetail;
   run: RunContext;
-  workspaceDir: string;
+  root: string;
 }): Promise<string> {
   const [tex, body] = await Promise.all([
     readDraft(dir, "tex"),
@@ -90,7 +88,7 @@ export async function finishPreprint({
   const figures = await loadFigures(
     new Set([...texFigures, ...htmlFigures]),
     detail,
-    workspaceDir,
+    root,
   );
   const images = new Map(
     [...figures.files].map(([path, bytes]) => [

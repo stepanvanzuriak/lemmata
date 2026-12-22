@@ -112,10 +112,10 @@ export function LiteraturePanel({
       paper={paper}
       onToggle={() => toggle(paper.id)}
       onAdd={() =>
-        addPaper.mutate({ arxivId: paper.id, connectFrom: p.target ?? node.id })
+        addPaper.mutate({ id: paper.id, connectFrom: p.target ?? node.id })
       }
       isAdded={onCanvas.has(paper.id)}
-      isAdding={addPaper.isPending && addPaper.variables?.arxivId === paper.id}
+      isAdding={addPaper.isPending && addPaper.variables?.id === paper.id}
     />
   );
 

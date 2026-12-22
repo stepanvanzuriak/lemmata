@@ -28,12 +28,13 @@ function evidenceProblem(card: CanvasNode, detail: CanvasDetail) {
   switch (card.kind) {
     case "python":
     case "lean":
+    case "cpp":
       return cardStatus(card, detail)?.tone === "ok"
         ? null
         : "its check has not passed";
     case "hypothesis":
       return status === "supported" ? null : `it is ${status ?? "open"}`;
-    case "attack":
+    case "route":
       return status === "worked" ? null : `it is ${status ?? "open"}`;
     case "goal":
       return status === "proved" ? null : "the goal is not proved";
@@ -61,9 +62,9 @@ export async function setProgress(
       `No card matches "${ref}". Use an id, a label like H2 or A3, or an exact title.`,
     );
   }
-  if (card.kind !== "hypothesis" && card.kind !== "attack") {
+  if (card.kind !== "hypothesis" && card.kind !== "route") {
     throw new ToolRefusal(
-      `Progress is kept on hypotheses and attacks, not on a ${card.kind} card.`,
+      `Progress is kept on hypotheses and routes, not on a ${card.kind} card.`,
     );
   }
   if (editRight(card, run.author) === "none") {
@@ -91,7 +92,7 @@ export async function setProgress(
   if (problems.length > 0) {
     throw new ToolRefusal(
       [
-        "Every established item needs evidence: a passing python or lean check, a supported hypothesis, a worked attack or a paper card. Move unchecked steps to remaining.",
+        "Every established item needs evidence: a passing python or lean check, a supported hypothesis, a worked route or a paper card. Move unchecked steps to remaining.",
         ...problems.map((p) => `- ${p}`),
       ].join("\n"),
     );

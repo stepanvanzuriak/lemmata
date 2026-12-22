@@ -1,6 +1,10 @@
+import { existsSync } from "node:fs";
+import { z } from "zod";
+import { syncProject } from "../folders.js";
 import { Hono } from "hono";
 import {
   type Db,
+  openFolder,
   createProject,
   createProjectSchema,
   listProjects,
@@ -13,6 +17,7 @@ import { validate } from "../validate.js";
 import { join } from "node:path";
 import { exportProject } from "../export.js";
 import { ImportError, importProject } from "../import.js";
+import { unsafeDirMessage, unsafeProjectDir } from "../projectFiles.js";
 import { resolvePath } from "./fs.js";
 
 function contentDisposition(fileName: string) {
@@ -46,6 +51,24 @@ export function projectRoutes(db: Db, workspaceDir: string) {
         "cache-control": "no-store",
       });
     })
+    .post(
+      "/open",
+      validate("json", z.object({ dir: z.string().trim().min(1) })),
+      async (c) => {
+        const dir = resolvePath(c.req.valid("json").dir);
+        const unsafe = unsafeProjectDir(dir);
+        if (unsafe) {
+          return c.json({ error: unsafeDirMessage(dir, unsafe) }, 400);
+        }
+        try {
+          const project = await openFolder(db, workspaceDir, dir);
+          await syncProject(db, workspaceDir, project.id);
+          return c.json(project, 200);
+        } catch (error) {
+          return c.json({ error: String(error) }, 409);
+        }
+      },
+    )
     .post("/import", async (c) => {
       const name = c.req.query("name")?.trim() ?? "";
       const body = c.req.raw.body;
@@ -67,6 +90,7 @@ export function projectRoutes(db: Db, workspaceDir: string) {
           workspaceDir,
         });
 
+        await syncProject(db, workspaceDir, project.id);
         return c.json(project, 201);
       } catch (error) {
         if (error instanceof ImportError) {
@@ -77,16 +101,53 @@ export function projectRoutes(db: Db, workspaceDir: string) {
       }
     })
     .post("/", validate("json", createProjectSchema), async (c) => {
-      const project = await createProject(db, c.req.valid("json"));
+      const input = c.req.valid("json");
+      const unsafe = input.dir ? unsafeProjectDir(input.dir) : null;
+
+      if (unsafe) {
+        return c.json({ error: unsafeDirMessage(input.dir!, unsafe) }, 400);
+      }
+
+      if (input.dir && existsSync(join(input.dir, "lemmata.json"))) {
+        return c.json(
+          { error: "This folder already contains a project. Use Open folder." },
+          409,
+        );
+      }
+      const project = await createProject(db, input);
+      try {
+        await syncProject(db, workspaceDir, project.id);
+      } catch (error) {
+        await deleteProject(db, project.id);
+        return c.json({ error: String(error) }, 409);
+      }
 
       return c.json(project, 201);
     })
     .patch("/:id", validate("json", updateProjectSchema), async (c) => {
-      const project = await updateProject(
-        db,
-        c.req.param("id"),
-        c.req.valid("json"),
-      );
+      const input = c.req.valid("json");
+      const unsafe =
+        "dir" in input && typeof input.dir === "string"
+          ? unsafeProjectDir(input.dir)
+          : null;
+
+      if (unsafe) {
+        return c.json({ error: unsafeDirMessage(input.dir!, unsafe) }, 400);
+      }
+
+      if (
+        "dir" in input &&
+        input.dir !== (await getProject(db, c.req.param("id")))?.dir
+      ) {
+        return c.json(
+          {
+            error:
+              "Move the complete project folder and open it from the workspace.",
+          },
+          409,
+        );
+      }
+      const project = await updateProject(db, c.req.param("id"), input);
 
       return c.json(project, 200);
     })

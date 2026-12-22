@@ -18,6 +18,10 @@ export type StartOptions = {
   };
   systemPromptAddendum?: string;
   maxTurns?: number;
+  /** Built-in tools the agent may see; read-only ones by default. */
+  tools?: string[];
+  /** A folder outside cwd the agent may also edit, but for some paths in it. */
+  editable?: { dir: string; except: string[] };
   mcpServers?: Record<string, McpServer>;
 };
 
@@ -28,7 +32,8 @@ export type Usage = {
   cacheWrite: number;
 };
 
-export type DoneReason = "completed" | "aborted" | "budget" | "error";
+export type DoneReason =
+  "completed" | "aborted" | "interrupted" | "budget" | "turns" | "error";
 
 export type RunEvent =
   | { type: "provider"; stream: "stdout" | "stderr"; data: unknown }

@@ -49,8 +49,8 @@ export function keepReason(
     return `it is ${status ?? "open"}; only refuted hypotheses are archived`;
   }
 
-  if (card.kind === "attack" && status !== "failed") {
-    return `it is ${status ?? "open"}; only failed attacks are archived`;
+  if (card.kind === "route" && status !== "failed") {
+    return `it is ${status ?? "open"}; only failed routes are archived`;
   }
 
   const backs = neighbours(detail, card).find(
@@ -75,10 +75,10 @@ export async function restoreIfArchived(db: Db, card: CanvasNode) {
   return true;
 }
 
-export async function archiveFailedAttackChecks(
+export async function archiveFailedRouteChecks(
   db: Db,
   run: RunContext,
-  attack: CanvasNode,
+  route: CanvasNode,
 ) {
   const detail = await loadDetail(db, run.canvasId);
   const byId = new Map(detail.nodes.map((n) => [n.id, n]));
@@ -87,10 +87,10 @@ export async function archiveFailedAttackChecks(
     return Boolean(
       node &&
       !isArchived(node) &&
-      !(node.kind === "attack" && fieldsOf(node).status === "failed"),
+      !(node.kind === "route" && fieldsOf(node).status === "failed"),
     );
   };
-  const orphaned = unpassedChecks(detail, attack).filter(
+  const orphaned = unpassedChecks(detail, route).filter(
     (check) =>
       !isArchived(check) &&
       !detail.edges.some((e) => {
@@ -100,7 +100,7 @@ export async function archiveFailedAttackChecks(
             : e.toNode === check.id
               ? e.fromNode
               : undefined;
-        return other !== undefined && other !== attack.id && live(other);
+        return other !== undefined && other !== route.id && live(other);
       }),
   );
 
@@ -109,7 +109,7 @@ export async function archiveFailedAttackChecks(
     orphaned.map((n) => n.id),
     {
       by: run.attemptId,
-      reason: `${fieldsOf(attack).label ?? "the attack"} failed; this check never passed`,
+      reason: `${fieldsOf(route).label ?? "the route"} failed; this check never passed`,
     },
   );
   return orphaned;

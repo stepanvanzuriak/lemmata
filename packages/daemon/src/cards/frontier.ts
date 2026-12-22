@@ -1,9 +1,15 @@
-import { cardStatus, type CanvasDetail, type CanvasNode } from "shared";
+import {
+  cardStatus,
+  isCodeKind,
+  isHumanRoute,
+  type CanvasDetail,
+  type CanvasNode,
+} from "shared";
 import { fieldsOf, isArchived } from "./types.js";
 
 export const STALL_RUNS = 12;
 
-export const ATTACK_RUN_BUDGET = 3;
+export const ROUTE_RUN_BUDGET = 3;
 
 export const DEEP_CHAIN = 4;
 
@@ -123,12 +129,12 @@ export function runsOn(
   }).length;
 }
 
-export function attackProgressAt(detail: CanvasDetail, attack: CanvasNode) {
+export function routeProgressAt(detail: CanvasDetail, route: CanvasNode) {
   const linked = new Set(
     detail.edges.flatMap((e) =>
-      e.fromNode === attack.id
+      e.fromNode === route.id
         ? [e.toNode]
-        : e.toNode === attack.id
+        : e.toNode === route.id
           ? [e.fromNode]
           : [],
     ),
@@ -138,15 +144,13 @@ export function attackProgressAt(detail: CanvasDetail, attack: CanvasNode) {
     .flatMap((n) => {
       const { settledAt } = fieldsOf(n);
       const run = (n.payload as { run?: { runAt?: string } }).run;
-      const passed =
-        (n.kind === "python" || n.kind === "lean") &&
-        cardStatus(n, detail)?.tone === "ok";
+      const passed = isCodeKind(n.kind) && cardStatus(n, detail)?.tone === "ok";
       return [settledAt, passed ? run?.runAt : undefined];
     });
 
   return latest([
-    attack.createdAt,
-    fieldsOf(attack).progress?.advancedAt,
+    route.createdAt,
+    fieldsOf(route).progress?.advancedAt,
     ...times,
   ])!;
 }
@@ -155,24 +159,24 @@ const hasProgress = (card: CanvasNode) =>
   Boolean(fieldsOf(card).progress) ||
   /^#{1,3}\s*Progress\b/im.test(fieldsOf(card).markdown ?? "");
 
-function attackContext(
+function routeContext(
   detail: CanvasDetail,
   target: CanvasNode,
   attempts: AttemptLike[],
   steered: boolean,
 ): string[] {
-  if (target.kind === "attack") {
+  if (target.kind === "route") {
     const runs = runsOn(target, attempts);
-    const stale = runsOn(target, attempts, attackProgressAt(detail, target));
+    const stale = runsOn(target, attempts, routeProgressAt(detail, target));
     const lines =
       runs > 0
         ? [
-            `This attack has had ${runs} earlier run${runs === 1 ? "" : "s"}, ${stale} of them since it last gained an established result.${hasProgress(target) ? " Continue from its progress record." : " It has no progress record yet; add one with update_progress this run."}`,
+            `This route has had ${runs} earlier run${runs === 1 ? "" : "s"}, ${stale} of them since it last gained an established result.${hasProgress(target) ? " Continue from its progress record." : " It has no progress record yet; add one with update_progress this run."}`,
           ]
         : [];
-    if (stale >= ATTACK_RUN_BUDGET && !steered) {
+    if (stale >= ROUTE_RUN_BUDGET && !steered) {
       lines.push(
-        `Its run budget is spent: ${stale} runs without a new established result. In this run finish it; or mark it failed with the blocking step as the obstruction; or, if that step is a lemma easier than the hypothesis, create it as a sub-hypothesis of the hypothesis (with an "Easier because" line) and mark this attack failed, pointing to it.`,
+        `Its run budget is spent: ${stale} runs without a new established result. Finish it in this run or mark it failed with the blocking step as the obstruction. If that step is a lemma easier than the hypothesis, first add it as a sub-hypothesis with an "Easier because" line.`,
       );
     }
     return lines;
@@ -185,7 +189,8 @@ function attackContext(
     .map((e) => detail.nodes.find((n) => n.id === e.toNode))
     .filter(
       (n): n is CanvasNode =>
-        n?.kind === "attack" &&
+        n?.kind === "route" &&
+        !isHumanRoute(n) &&
         !isArchived(n) &&
         ["open", "claimed"].includes(fieldsOf(n).status ?? "open"),
     );
@@ -202,15 +207,15 @@ function attackContext(
     return `${nameOf(a)} (${notes.join(", ")})`;
   });
   return [
-    `Open attacks on this hypothesis: ${listed.join("; ")}. Continue one of these rather than proposing another, unless the request asks for a different route or they are blocked.`,
+    `Open routes on this hypothesis: ${listed.join("; ")}. Continue one of these rather than proposing another, unless the request asks for a different route or they are blocked.`,
   ];
 }
 
 export const STRATEGY_REVIEW = (runs: number) =>
-  `Strategy review required. ${runs} prover runs have passed since anything on this canvas was last settled, so attacking the target again is unlikely to help. Explicit instructions in the request come first; otherwise do this instead of new attacks:
-- Walk the chain from the goal to the target. For each step, say in one line whether the child claim is genuinely easier than its parent (a special case, a known technique applies, or the gap is smaller), or whether it is as hard or harder, such as a known open problem or a new incidence theorem. Use search_literature when unsure.
+  `Strategy review required: ${runs} prover runs have settled nothing. Unless the request says otherwise, do this instead of more work on the same route:
+- Walk the chain from the goal to the target. For each step, say in one line whether the child is genuinely easier than its parent (a special case, a known technique, a smaller gap) or as hard, such as a known open problem. Use search_literature when unsure.
 - Find the highest step where the descent stopped paying off. Record the review in one note titled "${REVIEW_TITLE}", linked from the goal with depends-on; update it if it exists instead of adding another.
-- Propose at most two alternative routes at or above that step, each as an attack on the hypothesis it targets, with a one-line case for why it is easier than the current route. If the current route is still the best, say why in the note and name the single smallest step that would settle a card.
+- Propose at most two routes at or above that step, each on the hypothesis it addresses with one line on why it is easier. If the current route is still the best, say why in the note and name the smallest step that would settle a card.
 - Do not create sub-hypotheses below the target in this run.`;
 
 export function frontierContext(
@@ -235,9 +240,9 @@ export function frontierContext(
     }
   }
   if (target) {
-    lines.push(...attackContext(detail, target, attempts, steered));
+    lines.push(...routeContext(detail, target, attempts, steered));
   }
-  if (stalledRuns >= STALL_RUNS && target?.kind !== "attack") {
+  if (stalledRuns >= STALL_RUNS && target?.kind !== "route") {
     lines.push(STRATEGY_REVIEW(stalledRuns));
   }
   return lines.length > 0 ? lines.join("\n\n") : null;

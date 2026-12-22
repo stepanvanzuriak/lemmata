@@ -6,14 +6,16 @@ import { guard, type RegisterTool } from "./shared.js";
 const kinds = [
   "goal",
   "hypothesis",
-  "attack",
+  "route",
   "statement",
   "note",
   "memory",
   "arxiv",
+  "repository",
   "literature",
   "python",
   "lean",
+  "cpp",
 ] as const;
 
 export const registerGetCanvasIndex: RegisterTool = (server, { detail }) => {

@@ -11,6 +11,20 @@ it("selects runs per canvas and loads full event payloads through cursor pages",
   const long = "Full command output ".repeat(1000);
   get.mockImplementation(
     async (url: string, options?: { params?: { after: number } }) => {
+      if (url.endsWith("/jobs")) {
+        return {
+          data: [
+            {
+              id: "j1",
+              canvasId: "c1",
+              kind: "python",
+              cardId: null,
+              title: "import numpy",
+              startedAt: Date.now() - 65_000,
+            },
+          ],
+        };
+      }
       if (url.endsWith("/attempts")) {
         return {
           data: [
@@ -64,6 +78,10 @@ it("selects runs per canvas and loads full event payloads through cursor pages",
     </QueryClientProvider>,
   );
   expect(await screen.findByText("run.start")).toBeTruthy();
+  const jobs = await screen.findByRole("region", { name: "Running jobs" });
+  await waitFor(() =>
+    expect(jobs.textContent).toMatch(/Python check.*import numpy.*1:0\d/),
+  );
   fireEvent.click(screen.getByRole("button", { name: "Load more events" }));
   expect(await screen.findByText("agent.tool_result")).toBeTruthy();
   expect(

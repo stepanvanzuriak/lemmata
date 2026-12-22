@@ -5,6 +5,7 @@ import {
   Check,
   ListCheck,
   NodesRight,
+  Person,
   ShieldCheck,
   Target,
 } from "@gravity-ui/icons";
@@ -14,9 +15,8 @@ import type {
   Resolved,
   UpdateNodeRequest,
 } from "shared";
-import { settleReady } from "shared";
+import { isHumanRoute, settleReady } from "shared";
 import { useCanvas, useUpdateNode } from "../../api/canvases";
-import { roleLabel, useLearning } from "../../lib/learning";
 import { useChatStore } from "../../stores/chat";
 import { fieldsOf } from "./kinds";
 
@@ -25,18 +25,9 @@ const iconProps = { width: 14, height: 14, "aria-hidden": true } as const;
 
 const AGENT_KINDS = new Set<CanvasNode["kind"]>([
   "hypothesis",
-  "attack",
+  "route",
   "goal",
   "statement",
-]);
-const LEARNING_KINDS = new Set<CanvasNode["kind"]>([
-  "goal",
-  "hypothesis",
-  "attack",
-  "statement",
-  "python",
-  "lean",
-  "task",
 ]);
 const LITERATURE_KINDS = new Set<CanvasNode["kind"]>([
   "hypothesis",
@@ -75,7 +66,6 @@ function RefereeNoteActions({
   target: CanvasNode;
 }) {
   const send = useChatStore((state) => state.send);
-  const learning = useLearning();
   const update = useUpdateNode(note.canvasId);
   const p = fieldsOf(note);
   const resolved = p.resolved;
@@ -83,9 +73,7 @@ function RefereeNoteActions({
   const fix = () => {
     const body = p.markdown ?? p.text ?? "";
     send?.(
-      learning
-        ? `/mentor ${refOf(target)} I am working on the reviewer note [${note.id}] "${p.title ?? ""}". Give me one hint toward fixing it, not the fix.\n\n${body}`
-        : `/prover ${refOf(target)} Answer the referee note [${note.id}] "${p.title ?? ""}", then close it with resolve_note.\n\n${body}`,
+      `/prover ${refOf(target)} Answer the referee note [${note.id}] "${p.title ?? ""}", then close it with resolve_note.\n\n${body}`,
     );
   };
 
@@ -130,7 +118,7 @@ function RefereeNoteActions({
           onPress={fix}
         >
           <Target {...iconProps} />
-          {learning ? "Ask Mentor for a hint" : "Fix with Prover"}
+          Fix with Prover
         </Button>
       )}
       <Button
@@ -149,68 +137,6 @@ function RefereeNoteActions({
   );
 }
 
-function LearningActions({ node }: { node: CanvasNode }) {
-  const send = useChatStore((state) => state.send);
-
-  if (!send || !LEARNING_KINDS.has(node.kind)) {
-    return null;
-  }
-
-  const ref = refOf(node);
-  const mentor = roleLabel("prover", true);
-
-  return (
-    <div
-      className="flex flex-wrap items-center gap-1.5"
-      role="group"
-      aria-label="Agents"
-    >
-      {node.kind !== "task" && (
-        <Button
-          size="sm"
-          className={actionClass}
-          variant="secondary"
-          onPress={() => send(`/mentor ${ref}`)}
-        >
-          {node.kind === "goal" ? (
-            <NodesRight {...iconProps} />
-          ) : (
-            <ListCheck {...iconProps} />
-          )}
-          {node.kind === "goal" ? "Plan with Mentor" : "Next tasks"}
-        </Button>
-      )}
-      {node.kind === "task" && (
-        <Button
-          size="sm"
-          className={actionClass}
-          variant="secondary"
-          aria-label={`Ask the ${mentor} to split ${ref}`}
-          onPress={() =>
-            send(
-              `/mentor ${ref} Split this task into one task per question, so I can answer and submit each on its own.`,
-            )
-          }
-        >
-          <ListCheck {...iconProps} />
-          Split task
-        </Button>
-      )}
-      {node.kind !== "goal" && node.kind !== "task" && (
-        <Button
-          size="sm"
-          className={actionClass}
-          variant="secondary"
-          onPress={() => send(`/review ${ref}`)}
-        >
-          <ShieldCheck {...iconProps} />
-          Review my work
-        </Button>
-      )}
-    </div>
-  );
-}
-
 export function AgentActions({
   canvasId,
   node,
@@ -219,7 +145,6 @@ export function AgentActions({
   node: CanvasNode;
 }) {
   const send = useChatStore((state) => state.send);
-  const learning = useLearning();
   const { data: detail } = useCanvas(canvasId);
   const update = useUpdateNode(canvasId);
   const target = noteTarget(detail?.nodes ?? [], detail?.edges ?? [], node);
@@ -232,8 +157,8 @@ export function AgentActions({
     return <RefereeNoteActions note={node} target={target} />;
   }
 
-  if (learning) {
-    return <LearningActions node={node} />;
+  if (isHumanRoute(node)) {
+    return null;
   }
 
   if (!(AGENT_KINDS.has(node.kind) || LITERATURE_KINDS.has(node.kind))) {
@@ -303,8 +228,8 @@ export function AgentActions({
             <ProverIcon {...iconProps} />
             {node.kind === "goal"
               ? "Split"
-              : node.kind === "attack"
-                ? "Attack"
+              : node.kind === "route"
+                ? "Route"
                 : "Prove"}
           </Button>
           {node.kind === "hypothesis" && !ready && (
@@ -312,14 +237,21 @@ export function AgentActions({
               size="sm"
               className={actionClass}
               variant="secondary"
-              onPress={() =>
-                send(
-                  `/prover ${ref} Propose one attack on this hypothesis as a single attack card linked to it. Do not add more than one, and do not carry it out.`,
-                )
-              }
+              onPress={() => send(`/route ${ref}`)}
             >
               <ListCheck {...iconProps} />
-              Plan attack
+              AI route
+            </Button>
+          )}
+          {(node.kind === "hypothesis" || node.kind === "goal") && !ready && (
+            <Button
+              size="sm"
+              className={actionClass}
+              variant="secondary"
+              onPress={() => send(`/human-route ${ref}`)}
+            >
+              <Person {...iconProps} />
+              Human route
             </Button>
           )}
           <Button

@@ -1,12 +1,14 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { isPackage, MAX_PACKAGES, type Db } from "core";
-import { TASK_TYPES, type Toolchain } from "shared";
+import { EDGE_KINDS, isPackage, MAX_PACKAGES, type Db } from "core";
+import type { EdgeKind, Toolchain } from "shared";
 import { z } from "zod";
 import { ArxivError, type ArxivClient } from "../../arxiv/arxiv.js";
 import { findCard } from "../../cards/find.js";
 import { loadDetail } from "../../cards/load.js";
 import { ToolRefusal, type RunContext } from "../../cards/types.js";
+import type { GitHubClient } from "../../sources/github.js";
+import type { WebClient } from "../../sources/papers.js";
 import { BASE_PACKAGES } from "../../toolchain.js";
 
 export type ToolDeps = {
@@ -15,6 +17,8 @@ export type ToolDeps = {
   workspaceDir: string;
   toolchain: Promise<Toolchain>;
   arxiv: ArxivClient;
+  github: GitHubClient;
+  web: WebClient;
 };
 
 export type ToolContext = ToolDeps & {
@@ -57,6 +61,11 @@ export const cardRef = z
     'Card id, "goal", a hypothesis label such as H2, or an exact title',
   );
 
+/** Links agents may make; answered-by marks the user's own answers. */
+export const AGENT_EDGE_KINDS = EDGE_KINDS.filter(
+  (kind): kind is Exclude<EdgeKind, "answered-by"> => kind !== "answered-by",
+);
+
 export const packageList = z
   .array(
     z
@@ -75,7 +84,7 @@ export const cardFields = {
     .max(8)
     .optional()
     .describe(
-      'Topic tags such as "Number theory" or "Graph theory". Add relevant tags when creating cards; reuse existing topic names. Pass [] to clear.',
+      'Topics such as "Graph theory"; reuse existing names. [] clears them.',
     ),
   title: z
     .string()
@@ -85,47 +94,26 @@ export const cardFields = {
     .string()
     .optional()
     .describe(
-      "One or two sentences shown on the card; every formula, symbol or variable in $...$ (e.g. $n \\ge 3$), never plain text like n>=3",
+      "One or two sentences shown on the card; math in $...$, code in `backticks`",
     ),
   markdown: z
     .string()
     .optional()
-    .describe("Full body; math in $...$ or $$...$$"),
+    .describe("Full body, with code blocks in ``` fences"),
   label: z
     .string()
     .optional()
-    .describe("Hypothesis or task label such as H3 or T2"),
-  taskType: z
-    .enum(TASK_TYPES)
-    .optional()
-    .describe("Task cards: what the learner does"),
-  criteria: z
-    .string()
-    .optional()
-    .describe("Task cards: what a complete answer must show"),
-  resources: z
-    .array(z.string().trim().min(1).max(300))
-    .max(8)
-    .optional()
-    .describe(
-      "Task cards: where to look (card labels, arXiv ids the learner added, book sections, search terms). Pointers, never the answer.",
-    ),
-  review: z
-    .string()
-    .optional()
-    .describe(
-      "Task cards, Reviewer only: the verdict in a few sentences, set with status accepted or needs-work",
-    ),
-  source: z.string().optional().describe("Code for python and lean cards"),
+    .describe("Hypothesis or route label such as H3 or A2"),
+  source: z.string().optional().describe("Code for python, lean and cpp cards"),
   module: z
     .string()
     .optional()
     .describe(
-      'Python and lean cards: a module name, such as Grid.Bounds (Lean) or grid_tools (Python), makes the card importable from any card in the project with `import <module>`. Unique per language in the project. Pass "" to stop it being a module.',
+      'Code cards: a module name such as Grid.Bounds (Lean) or grid_tools (Python, C++) makes the card importable in the whole project. Unique per language. "" stops it being a module.',
     ),
   packages: packageList
     .optional()
     .describe(
-      `Python cards: PyPI packages the source imports beyond the standard library and ${BASE_PACKAGES.join(", ")}, which are always there, e.g. ["scipy"] or ["scipy>=1.10"]. Use the PyPI name (scikit-learn, not sklearn). Cards importing a module get its packages too. Replaces the list; pass [] to clear.`,
+      `Python cards: PyPI names of packages beyond ${BASE_PACKAGES.join(", ")}, e.g. ["scipy>=1.10"]; those of imported modules come along. Cpp cards: libraries to link, as pkg-config names or the x of -lx, e.g. ["flint"]. Replaces the list; [] clears it.`,
     ),
 };

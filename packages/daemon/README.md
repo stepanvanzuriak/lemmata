@@ -37,12 +37,13 @@ yarn workspace daemon lemmata serve ~/lemmata-test --static ../../apps/web/dist
 
 ## Development
 
-`yarn dev` (repo root) runs `serve .dev-workspace` with `tsx watch`, token `dev-token` and Vite's origins allowed;
+`yarn dev` (repo root) runs `serve .dev-workspace` under `scripts/dev.mjs`, token `dev-token` and Vite's origins allowed;
 Vite proxies `/api` and adds the token, so `http://localhost:5173` needs no fragment.
 
 ## Layout
 
 - `src/cli.ts`: commander program with `init` and `serve`.
+- `scripts/dev.mjs`: dev supervisor; typechecks changes and restarts the daemon when it is idle (`src/devRestart.ts`).
 - `src/server.ts`: `startServer()` returning `{ port, token, url, close }`.
 - `src/app.ts`: `createApp()`: guards, routes, static files.
 - `src/security.ts`: Host/Origin guard and the token check (Hono `bearerAuth`).

@@ -119,7 +119,7 @@ const script: Step = async (client, options) => {
     return [{ type: "text", text: "Kept two points." }];
   }
 
-  if (options.prompt.startsWith("Tidy this canvas")) {
+  if (options.prompt.includes("merge the notes")) {
     await callTool(client, "create_cards", {
       cards: [{ kind: "note", title: "H1 summary", connectFrom: "H1" }],
     });
@@ -132,7 +132,7 @@ const script: Step = async (client, options) => {
       ),
       textOf(await callTool(client, "read_canvas", {})),
     );
-    return [{ type: "text", text: "Tidied." }];
+    return [{ type: "text", text: "Merged." }];
   }
 
   results.push(
@@ -196,7 +196,7 @@ it("runs a literature check into a linked literature card, and reuses it", async
   expect(agent.starts[2]!.prompt).toContain('hypothesis H1 "Quadratic');
 });
 
-it("tidies: merges notes, archives dead ends, and the user restores them", async () => {
+it("lets the assistant merge notes and archive dead ends, and the user restores them", async () => {
   results.length = 0;
   const { app, base, chat, detail } = await setup(script);
   await chat("start");
@@ -210,7 +210,7 @@ it("tidies: merges notes, archives dead ends, and the user restores them", async
   expect(results[0]).toContain("Archived 1 card.");
   await app.request(`${base}/restore`, json("POST", {}));
 
-  await chat("/tidy");
+  await chat("merge the notes");
   const [archived, canvas] = results.slice(1);
   const after = await detail();
   const hidden = after.nodes.filter(
@@ -236,14 +236,14 @@ it("tidies: merges notes, archives dead ends, and the user restores them", async
   ).toHaveLength(0);
 });
 
-it("refuses archive_cards outside a tidy run", async () => {
+it("refuses archive_cards to other roles", async () => {
   results.length = 0;
   const { app, base, chat } = await setup(script);
   await chat("start");
   await app.request(`${base}/agents`, json("POST", { role: "prover" }));
   await chat("/prover H1");
 
-  expect(results[0]).toContain("Only a tidy run archives cards");
+  expect(results[0]).toContain("Only the assistant archives cards");
 });
 
 it("resets to key points: archives everything that was there, and labels resolve to the new cards", async () => {

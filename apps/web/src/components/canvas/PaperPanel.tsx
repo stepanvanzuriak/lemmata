@@ -3,7 +3,7 @@ import type { CanvasNode } from "shared";
 import { useFetchPaperSource } from "../../api/canvases";
 import { ErrorNote } from "../common/State";
 import { Markdown } from "../common/Markdown";
-import { paperOf } from "./kinds";
+import { paperCitation, paperOf } from "./kinds";
 
 export function PaperPanel({
   canvasId,
@@ -15,6 +15,14 @@ export function PaperPanel({
   const fetchSource = useFetchPaperSource(canvasId);
   const p = paperOf(node);
   const source = p.source;
+  const cite = paperCitation(node);
+  const provider = p.provider ?? "arxiv";
+  const origin =
+    provider === "arxiv"
+      ? "the arXiv submission, which can differ from the published version"
+      : provider === "github"
+        ? `the file on GitHub at commit ${p.commit?.slice(0, 7) ?? "?"}`
+        : "the linked file";
 
   return (
     <div className="flex flex-col gap-3">
@@ -28,14 +36,14 @@ export function PaperPanel({
         <Markdown className="text-sm text-lm-ink2">{p.abstract}</Markdown>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        {p.url && (
+        {cite.href && (
           <a
-            href={p.url}
+            href={cite.href}
             target="_blank"
             rel="noreferrer"
-            className="font-mono text-xs text-lm-accent-ink no-underline hover:underline"
+            className="truncate font-mono text-xs text-lm-accent-ink no-underline hover:underline"
           >
-            arXiv:{p.arxivId}
+            {cite.label}
           </a>
         )}
         <Button
@@ -52,9 +60,9 @@ export function PaperPanel({
       {source ? (
         <div className="flex flex-col gap-1.5">
           <span className="text-[11px] text-lm-muted">
-            Source fetched {source.fetchedAt.slice(0, 10)} ·{" "}
-            {Math.ceil(source.bytes / 1024)} KB · the arXiv submission, which
-            can differ from the published version
+            {source.format === "pdf" ? "Text extracted" : "Source fetched"}{" "}
+            {source.fetchedAt.slice(0, 10)} · {Math.ceil(source.bytes / 1024)}{" "}
+            KB{source.pages ? ` · ${source.pages} pages` : ""} · {origin}
           </span>
           {source.sections.length > 0 ? (
             <ol className="m-0 flex list-none flex-col gap-0.5 p-0 text-xs">

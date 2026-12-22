@@ -2,7 +2,7 @@ export type {
   Project,
   CreateProjectInput,
   UpdateProjectInput,
-  ProjectMode,
+  Familiarity,
 } from "core/schema";
 
 export const PROJECT_EXPORT_EXTENSION = "lemmata";

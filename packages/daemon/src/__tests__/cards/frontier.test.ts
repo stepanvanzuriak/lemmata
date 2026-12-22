@@ -5,8 +5,8 @@ import { findCard } from "../../cards/find.js";
 import {
   ancestry,
   frontierContext,
-  ATTACK_RUN_BUDGET,
-  attackProgressAt,
+  ROUTE_RUN_BUDGET,
+  routeProgressAt,
   lastProgressAt,
   runsOn,
   STALL_RUNS,
@@ -21,7 +21,7 @@ async function chain() {
   await createCards(setup.db, setup.run, [
     { kind: "hypothesis", title: "Top" },
     { kind: "hypothesis", title: "Middle", connectFrom: "H1" },
-    { kind: "attack", title: "Try it", connectFrom: "H2" },
+    { kind: "route", title: "Try it", connectFrom: "H2" },
   ]);
   return setup;
 }
@@ -29,15 +29,15 @@ async function chain() {
 it("traces the depends-on chain from the goal to the target", async () => {
   const { db, run } = await chain();
   const detail = await loadDetail(db, run.canvasId);
-  const attack = findCard(detail, "Try it")!;
+  const route = findCard(detail, "Try it")!;
 
-  expect(ancestry(detail, attack).map((n) => fieldsOf(n).title)).toEqual([
+  expect(ancestry(detail, route).map((n) => fieldsOf(n).title)).toEqual([
     detail.nodes.find((n) => n.kind === "goal")!.payload.title,
     "Top",
     "Middle",
     "Try it",
   ]);
-  expect(frontierContext(detail, attack, 0)).toContain(
+  expect(frontierContext(detail, route, 0)).toContain(
     'goal → H1 "Top" → H2 "Middle" → A1 "Try it"',
   );
 });
@@ -63,11 +63,11 @@ it("stamps settledAt only when a card moves to a settled status", async () => {
 const runs = (n: number, title = "/prover H2", startedAt = "9999-01-01") =>
   Array.from({ length: n }, () => ({ title, startedAt }));
 
-it("asks for a strategy review once prover runs stall, but not on attacks", async () => {
+it("asks for a strategy review once prover runs stall, but not on routes", async () => {
   const { db, run } = await chain();
   const detail = await loadDetail(db, run.canvasId);
   const target = findCard(detail, "H2")!;
-  const attack = findCard(detail, "Try it")!;
+  const route = findCard(detail, "Try it")!;
 
   expect(lastProgressAt(detail)).toBe(
     detail.nodes.find((n) => n.kind === "goal")!.createdAt,
@@ -82,7 +82,7 @@ it("asks for a strategy review once prover runs stall, but not on attacks", asyn
   expect(frontierContext(detail, target, stalled)).toContain(
     "Strategy review required",
   );
-  expect(frontierContext(detail, attack, stalled)).not.toContain(
+  expect(frontierContext(detail, route, stalled)).not.toContain(
     "Strategy review",
   );
 });
@@ -103,7 +103,7 @@ it("restarts the stall count after a reset, a review or archived progress", asyn
   ).toBe(2);
 
   const [done] = await createCards(db, run, [
-    { kind: "attack", title: "Done", connectFrom: "H1" },
+    { kind: "route", title: "Done", connectFrom: "H1" },
   ]);
   await updateNode(db, done!.id, {
     status: "worked",
@@ -114,33 +114,33 @@ it("restarts the stall count after a reset, a review or archived progress", asyn
   expect(stalledProverRuns(detail, [...before, ...after])).toBe(2);
 });
 
-it("counts runs on an attack and enforces its budget on runs without progress", async () => {
+it("counts runs on an route and enforces its budget on runs without progress", async () => {
   const { db, run } = await chain();
   let detail = await loadDetail(db, run.canvasId);
-  const attack = findCard(detail, "Try it")!;
+  const route = findCard(detail, "Try it")!;
   const on = (ref: string, n: number, at = "9000-01-01") =>
     runs(n, `/prover ${ref} go on`, at);
 
   expect(
-    runsOn(attack, [
+    runsOn(route, [
       ...on("A1", 1),
-      ...on(attack.id, 1),
+      ...on(route.id, 1),
       ...on("A2", 1),
       { title: "/prover A1", startedAt: "2000-01-01" },
     ]),
   ).toBe(2);
 
-  expect(frontierContext(detail, attack, 0, [])).not.toContain("earlier run");
-  const once = frontierContext(detail, attack, 0, on("A1", 1))!;
-  expect(once).toContain("This attack has had 1 earlier run, 1 of them since");
+  expect(frontierContext(detail, route, 0, [])).not.toContain("earlier run");
+  const once = frontierContext(detail, route, 0, on("A1", 1))!;
+  expect(once).toContain("This route has had 1 earlier run, 1 of them since");
   expect(once).toContain("no progress record yet");
   expect(once).not.toContain("run budget");
 
-  const stalled = on("A1", ATTACK_RUN_BUDGET);
-  expect(frontierContext(detail, attack, 0, stalled)).toContain(
+  const stalled = on("A1", ROUTE_RUN_BUDGET);
+  expect(frontierContext(detail, route, 0, stalled)).toContain(
     "Its run budget is spent",
   );
-  expect(frontierContext(detail, attack, 0, stalled, true)).not.toContain(
+  expect(frontierContext(detail, route, 0, stalled, true)).not.toContain(
     "run budget",
   );
 
@@ -162,16 +162,16 @@ it("counts runs on an attack and enforces its budget on runs without progress", 
     },
   });
   detail = await loadDetail(db, run.canvasId);
-  expect(attackProgressAt(detail, attack)).toBe("9100-01-01");
+  expect(routeProgressAt(detail, route)).toBe("9100-01-01");
   const after = [...stalled, ...on("A1", 1, "9200-01-01")];
-  const context = frontierContext(detail, attack, 0, after)!;
+  const context = frontierContext(detail, route, 0, after)!;
   expect(context).toContain(
-    `has had ${ATTACK_RUN_BUDGET + 1} earlier runs, 1 of them since`,
+    `has had ${ROUTE_RUN_BUDGET + 1} earlier runs, 1 of them since`,
   );
   expect(context).not.toContain("run budget");
 });
 
-it("points a hypothesis run at its open attacks and their progress", async () => {
+it("points a hypothesis run at its open routes and their progress", async () => {
   const { db, run } = await chain();
   await updateCard(db, run, "A1", {
     markdown: "Route.\n\n## Progress\n**Established** x\n**Remaining** y",
@@ -181,9 +181,9 @@ it("points a hypothesis run at its open attacks and their progress", async () =>
   expect(
     frontierContext(detail, findCard(detail, "H2")!, 0, runs(2, "/prover A1")),
   ).toContain(
-    'Open attacks on this hypothesis: A1 "Try it" (2 runs, has progress)',
+    'Open routes on this hypothesis: A1 "Try it" (2 runs, has progress)',
   );
   expect(frontierContext(detail, findCard(detail, "H1")!, 0, [])).not.toContain(
-    "Open attacks",
+    "Open routes",
   );
 });

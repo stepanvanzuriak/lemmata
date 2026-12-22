@@ -20,6 +20,7 @@ export const EDGE_KINDS = [
   "refuted-by",
   "tested-by",
   "used-by",
+  "answered-by",
 ] as const;
 
 export const canvas = sqliteTable(

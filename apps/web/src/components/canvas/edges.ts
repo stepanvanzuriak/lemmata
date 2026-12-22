@@ -15,6 +15,7 @@ export const EDGE_KINDS = [
   "refuted-by",
   "tested-by",
   "used-by",
+  "answered-by",
 ] as const satisfies readonly EdgeKind[];
 
 export const EDGE_LABELS: Record<EdgeKind, string> = {
@@ -23,6 +24,7 @@ export const EDGE_LABELS: Record<EdgeKind, string> = {
   "refuted-by": "refuted by",
   "tested-by": "tested by",
   "used-by": "used by",
+  "answered-by": "answered by",
 };
 
 const EDGE_STYLES: Record<EdgeKind, CSSProperties> = {
@@ -38,6 +40,7 @@ const EDGE_STYLES: Record<EdgeKind, CSSProperties> = {
     strokeWidth: 1.4,
     strokeDasharray: "2 4",
   },
+  "answered-by": { stroke: "var(--color-lm-edge-checked)" },
 };
 
 export function toFlowEdge(edge: CanvasEdge): CardFlowEdge {

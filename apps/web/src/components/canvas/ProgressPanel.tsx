@@ -2,12 +2,12 @@ import { Button } from "@heroui/react";
 import {
   cardStatus,
   goalReady,
+  isHumanRoute,
   type CanvasDetail,
   type CanvasNode,
   type Tone,
   type UpdateNodeRequest,
 } from "shared";
-import { useLearning } from "../../lib/learning";
 import { useUpdateNode } from "../../api/canvases";
 import { StatusChip } from "./cards/CardBody";
 import { fieldsOf } from "./kinds";
@@ -35,7 +35,7 @@ function Row({ label, children }: { label: string; children: string }) {
   return (
     <div className="flex justify-between gap-4 text-xs">
       <span className="text-lm-muted">{label}</span>
-      <span className="font-mono">{children}</span>
+      <span className="text-right font-mono">{children}</span>
     </div>
   );
 }
@@ -74,15 +74,19 @@ export function ProgressPanel({
   const of = (...kinds: string[]) =>
     detail.nodes.filter((n) => kinds.includes(n.kind));
   const hypotheses = countTones(of("hypothesis"), detail);
-  const attacks = of("attack");
-  const attackCounts = countTones(attacks, detail);
-  const checks = countTones(of("python", "lean"), detail);
+  const routes = of("route").filter((n) => !isHumanRoute(n));
+  const routeCounts = countTones(routes, detail);
+  const untried = routes.filter(
+    (n) => cardStatus(n, detail)?.label === "Untried",
+  ).length;
+  const active = routes.length - routeCounts.ok - routeCounts.bad - untried;
+  const checks = countTones(of("python", "lean", "cpp"), detail);
   const issues = of("note").filter(
     (n) => fieldsOf(n).author === "Referee",
   ).length;
   const ready = goal ? goalReady(goal, detail) : null;
-  const learning = useLearning();
-  const tasks = countTones(of("task"), detail);
+  const mine = of("route").filter(isHumanRoute);
+  const mineCounts = countTones(mine, detail);
 
   return (
     <section
@@ -100,22 +104,20 @@ export function ProgressPanel({
       <Row label="Hypotheses">
         {`${hypotheses.ok} ✓ · ${hypotheses.bad} ✗ · ${hypotheses.idle} open`}
       </Row>
-      {attacks.length > 0 && (
-        <Row label="Attacks">
-          {`${attackCounts.ok} worked · ${attackCounts.bad} failed · ${attackCounts.idle} untried`}
+      {routes.length > 0 && (
+        <Row label="Routes">
+          {`${routeCounts.ok} worked · ${routeCounts.bad} failed · ${active} in progress · ${untried} untried`}
         </Row>
       )}
       <Row label="Checks">
         {`${checks.ok} passed · ${checks.bad + checks.warn} failed · ${checks.idle} not run`}
       </Row>
-      {(learning || tasks.ok + tasks.work + tasks.warn + tasks.idle > 0) && (
-        <Row label="Tasks">
-          {`${tasks.ok} accepted · ${tasks.work} in review · ${tasks.idle + tasks.warn} to do`}
+      {mine.length > 0 && (
+        <Row label="Your routes">
+          {`${mineCounts.ok} accepted · ${mineCounts.work} in review · ${mineCounts.idle + mineCounts.warn} to do`}
         </Row>
       )}
-      <Row label={learning ? "Review issues" : "Referee issues"}>
-        {String(issues)}
-      </Row>
+      <Row label="Referee issues">{String(issues)}</Row>
 
       {goal && ready && (
         <div className="flex flex-col gap-2 rounded-lg bg-lm-accent-soft p-2.5 text-xs text-lm-accent-ink">

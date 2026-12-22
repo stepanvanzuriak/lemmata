@@ -112,7 +112,9 @@ export function useServerRuns(canvasId: string) {
     queryKey: runsKey(canvasId),
     queryFn: async () =>
       (await api.get<RunInfo[]>(`/canvases/${canvasId}/runs`)).data,
-    refetchInterval: (query) => (query.state.data?.length ? 3_000 : false),
+    // Under yarn dev the daemon can resume runs by itself after a restart.
+    refetchInterval: (query) =>
+      query.state.data?.length || import.meta.env.DEV ? 3_000 : false,
   });
 }
 

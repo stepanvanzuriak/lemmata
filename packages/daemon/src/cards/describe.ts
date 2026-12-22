@@ -1,13 +1,18 @@
 import {
+  answerNotes,
+  isHumanRoute,
   cardStatus,
+  isCodeKind,
   type CardRun,
   type CanvasDetail,
   type CanvasNode,
   type LiteraturePayload,
+  type PaperPayload,
+  type RepositoryPayload,
 } from "shared";
 import { editRight } from "./rights.js";
 import { describeProgress } from "./progress.js";
-import { rawOutput, runSections } from "./runOutput.js";
+import { rawOutput, runDetails, runSections } from "./runOutput.js";
 import { indexModule, type ModuleLanguage } from "./moduleIndex.js";
 import { fieldsOf, isArchived, isResolved, type Author } from "./types.js";
 
@@ -28,7 +33,6 @@ export const PAGED_FIELDS = [
   "text",
   "markdown",
   "source",
-  "answer",
   "criteria",
   "review",
   "output",
@@ -101,9 +105,7 @@ function runLines(card: CanvasNode, level: Level): string[] {
   ).run;
 
   if (!run) {
-    return card.kind === "python" || card.kind === "lean"
-      ? ["  run: not run yet"]
-      : [];
+    return isCodeKind(card.kind) ? ["  run: not run yet"] : [];
   }
 
   const count = run.figures?.length ?? 0;
@@ -116,6 +118,7 @@ function runLines(card: CanvasNode, level: Level): string[] {
   if (level !== "full" && level !== "complete") {
     return lines;
   }
+  lines.push(...runDetails(run as CardRun).map((line) => `  ${line}`));
   const more =
     level === "complete" ? `; ${pageHint(card, "output", 0)} raw` : "";
   const sections = runSections(
@@ -162,40 +165,60 @@ function literatureLines(card: CanvasNode, level: Level): string[] {
   return lines;
 }
 
-function taskLines(
+function humanRouteLines(
   card: CanvasNode,
+  detail: CanvasDetail,
   level: Level,
   cut: (field: PagedField, text: string) => string,
 ): string[] {
-  if (card.kind !== "task") {
+  if (!isHumanRoute(card)) {
     return [];
   }
 
   const p = fieldsOf(card);
-  const lines: string[] = [];
+  const answers = answerNotes(card, detail);
 
-  if (p.taskType) {
-    lines.push(`  type: ${p.taskType}`);
+  return [
+    `  assigned to: the user${p.taskType ? ` (${p.taskType})` : ""}`,
+    p.criteria &&
+      level !== "brief" &&
+      `  criteria: ${cut("criteria", p.criteria)}`,
+    p.resources?.length &&
+      level !== "brief" &&
+      `  resources: ${p.resources.join("; ")}`,
+    `  answer notes: ${answers.map((n) => `[${n.id}]`).join(", ") || "none yet"}`,
+    p.review && level !== "brief" && `  review: ${cut("review", p.review)}`,
+  ].filter((line): line is string => Boolean(line));
+}
+
+function sourceCardLines(card: CanvasNode): string[] {
+  if (card.kind === "arxiv") {
+    const p = card.payload as Partial<PaperPayload>;
+    const provider = p.provider ?? "arxiv";
+
+    return [
+      `  paper: ${provider === "arxiv" && p.arxivId ? `arXiv:${p.arxivId}` : (p.url ?? p.sourceUrl ?? "")}${provider === "github" && p.commit ? ` @ ${p.commit.slice(0, 12)}` : ""}${p.format === "pdf" ? " (PDF)" : ""}`,
+      p.authors?.length && `  authors: ${p.authors.slice(0, 6).join(", ")}`,
+      p.source &&
+        `  full text: ${p.source.sections.length} sections, read with read_paper`,
+    ].filter((line): line is string => Boolean(line));
   }
-  if (p.criteria && level !== "brief") {
-    lines.push(`  criteria: ${cut("criteria", p.criteria)}`);
+  if (card.kind === "repository") {
+    const r = card.payload as Partial<RepositoryPayload>;
+
+    return [
+      `  repository: ${r.url ?? ""} @ ${r.commit?.slice(0, 12) ?? "?"} (${r.ref ?? ""})${r.license ? ` · ${r.license}` : ""}`,
+      r.index &&
+        `  files: ${r.index.files} · ${r.index.languages
+          .map((l) => l.name)
+          .slice(0, 4)
+          .join(
+            ", ",
+          )}${r.index.lean?.toolchain ? ` · ${r.index.lean.toolchain}` : ""}`,
+      `  verification: ${r.verification?.status ?? "not-run"}${r.verification?.note ? ` — ${r.verification.note}` : ""}. Read with read_repository and search_repository; importing never runs the code.`,
+    ].filter((line): line is string => Boolean(line));
   }
-  if (p.resources?.length && level !== "brief") {
-    lines.push(`  resources: ${p.resources.join("; ")}`);
-  }
-  if (p.answer) {
-    lines.push(
-      level === "brief"
-        ? "  answer: submitted"
-        : `  learner's answer:\n${cut("answer", p.answer)}`,
-    );
-  } else {
-    lines.push("  answer: none yet");
-  }
-  if (p.review && level !== "brief") {
-    lines.push(`  review: ${cut("review", p.review)}`);
-  }
-  return lines;
+  return [];
 }
 
 function describeCard(
@@ -212,7 +235,12 @@ function describeCard(
     `"${p.title ?? ""}"`,
     status && `status: ${status.label}`,
     p.module && `module: ${p.module} (import ${p.module})`,
-    p.packages?.length && `packages: ${p.packages.join(", ")}`,
+    p.packages?.length &&
+      `${card.kind === "cpp" ? "libraries" : "packages"}: ${p.packages.join(", ")}`,
+    typeof p.timeoutMinutes === "number" && `timeout: ${p.timeoutMinutes} min`,
+    Array.isArray(p.params) &&
+      p.params.length > 0 &&
+      `batch: ${p.params.length} parameter sets`,
     p.tags?.length && `topics: ${p.tags.join(", ")}`,
     isResolved(card) && "resolved",
     `you may change: ${editRight(card, author)}`,
@@ -244,7 +272,7 @@ function describeCard(
   if (p.markdown && level !== "brief") {
     lines.push(`  markdown: ${cut("markdown", p.markdown)}`);
   }
-  if (p.source && bulky) {
+  if (typeof p.source === "string" && p.source && bulky) {
     lines.push(
       ...(p.module && p.source.length > max
         ? moduleOutline(card, p.source)
@@ -253,7 +281,8 @@ function describeCard(
   }
   lines.push(...runLines(card, level));
   lines.push(...literatureLines(card, level));
-  lines.push(...taskLines(card, level, cut));
+  lines.push(...sourceCardLines(card));
+  lines.push(...humanRouteLines(card, detail, level, cut));
 
   return lines.join("\n");
 }

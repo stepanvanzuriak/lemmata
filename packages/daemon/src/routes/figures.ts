@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Hono } from "hono";
 import type { Db } from "core";
-import { figuresDir } from "../runCard.js";
+import { nodeFiguresDir } from "../runCard.js";
 
 const FIGURE_NAME = /^fig-\d+(-views)?\.png$/;
 
@@ -21,11 +21,9 @@ export function figureRoutes({
       return c.json({ error: "bad figure name" }, 400);
     }
 
-    const node = await db.query.canvasNode.findFirst({ where: { id } });
-    const bytes = node
-      ? await readFile(join(figuresDir(workspaceDir, id), name)).catch(
-          () => null,
-        )
+    const dir = await nodeFiguresDir(db, workspaceDir, id);
+    const bytes = dir
+      ? await readFile(join(dir, name)).catch(() => null)
       : null;
 
     if (!bytes) {

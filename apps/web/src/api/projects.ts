@@ -116,3 +116,12 @@ export function useImportProject() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: projectsKey }),
   });
 }
+
+export function useOpenProject() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (dir: string) =>
+      (await api.post<Project>("/projects/open", { dir })).data,
+    onSuccess: () => client.invalidateQueries({ queryKey: projectsKey }),
+  });
+}

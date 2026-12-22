@@ -189,7 +189,7 @@ it("branching moves a card with its descendants to a linked canvas", async () =>
   const node = (kind: string, title: string) =>
     addNode(db, { canvasId: c.id, kind, payload: { title } });
   const root = await node("hypothesis", "Root");
-  const child = await node("attack", "Child");
+  const child = await node("route", "Child");
   const other = await node("hypothesis", "Other");
   const tools = await node("lean", "Tools");
   const link = (fromNode: string, toNode: string) =>
@@ -223,7 +223,7 @@ it("branching moves a card with its descendants to a linked canvas", async () =>
   );
 
   const branch = (await getCanvas(db, canvas.id))!;
-  expect(branch.nodes.map((n) => n.kind).sort()).toEqual(["attack", "goal"]);
+  expect(branch.nodes.map((n) => n.kind).sort()).toEqual(["goal", "route"]);
   expect(branch.nodes.find((n) => n.kind === "goal")!.id).toBe(root.id);
   expect(branch.edges).toHaveLength(1);
 });
@@ -248,7 +248,12 @@ it("keeps module names valid and unique per language across the project", async 
     /not a Python module name/,
   );
   await expect(card(c.id, "note", "Notes")).rejects.toThrow(
-    /Only python and lean cards/,
+    /Only python, lean and cpp cards/,
+  );
+  await card(c.id, "cpp", "grid_tools");
+  await expect(card(c.id, "cpp", "lemmata")).rejects.toThrow(/shadow/);
+  await expect(card(c.id, "cpp", "grid.hpp")).rejects.toThrow(
+    /not a C\+\+ module name/,
   );
   const q = await createProject(db, { title: "Other", statement: "x" });
   const [qc] = await listCanvases(db, q.id);
@@ -263,6 +268,7 @@ it("keeps module names valid and unique per language across the project", async 
   expect(
     (await listModules(db, p.id)).map((m) => [m.kind, m.name]).sort(),
   ).toEqual([
+    ["cpp", "grid_tools"],
     ["python", "Grid"],
     ["python", "grid_tools"],
   ]);

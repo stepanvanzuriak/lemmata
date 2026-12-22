@@ -38,11 +38,16 @@ export const TOOL_META: Record<string, ToolMeta> = {
   search_python: read("Search Python libraries"),
   search_literature: read("Search arXiv", true),
   read_paper: read("Read paper", true),
+  read_repository: read("Read repository", true),
+  search_repository: read("Search repository", true),
 
   read_preprint: read("Read preprint draft"),
 
   check_python: write("Try Python", { destructive: false, idempotent: false }),
   check_lean: write("Try Lean", { destructive: false, idempotent: false }),
+  check_cpp: write("Try C++", { destructive: false, idempotent: false }),
+  wait_card: read("Wait for card run"),
+  list_artifacts: read("List artifacts"),
   run_card: write("Run card", { destructive: false, idempotent: false }),
   stop_card: write("Stop card", { destructive: true, idempotent: true }),
 
@@ -68,6 +73,11 @@ export const TOOL_META: Record<string, ToolMeta> = {
   }),
   remember: write("Remember", { destructive: false, idempotent: true }),
   add_paper: write("Add paper", {
+    destructive: false,
+    idempotent: true,
+    openWorld: true,
+  }),
+  add_repository: write("Add repository", {
     destructive: false,
     idempotent: true,
     openWorld: true,

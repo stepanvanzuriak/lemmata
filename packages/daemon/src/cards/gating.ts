@@ -1,7 +1,12 @@
-import { cardStatus, type CanvasDetail, type CanvasNode } from "shared";
+import {
+  cardStatus,
+  CODE_KINDS,
+  type CanvasDetail,
+  type CanvasNode,
+} from "shared";
 
 const CHECK_EDGES = new Set(["tested-by", "checked-by"]);
-const CHECK_KINDS = new Set(["python", "lean"]);
+const CHECK_KINDS = new Set<string>(CODE_KINDS);
 
 export function unpassedChecks(
   detail: CanvasDetail,

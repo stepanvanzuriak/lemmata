@@ -92,3 +92,52 @@ export function runSections(
 
 export const rawOutput = (run: CardRun) =>
   [run.output.stdout, run.output.stderr].filter((s) => s.trim()).join("\n");
+
+const short = (hash: string) => hash.slice(0, 12);
+
+export function runDetails(run: CardRun): string[] {
+  const lines: string[] = [];
+  const { stats, artifacts, checkpoint, batch } = run;
+
+  if (stats?.peakMemoryMb !== undefined || stats?.cpuSeconds !== undefined) {
+    lines.push(
+      `resources: ${[
+        stats.peakMemoryMb !== undefined &&
+          `peak memory ${stats.peakMemoryMb} MB`,
+        stats.cpuSeconds !== undefined && `CPU ${stats.cpuSeconds} s`,
+      ]
+        .filter(Boolean)
+        .join(" · ")}${batch ? " (peak of the batch, total CPU)" : ""}`,
+    );
+  }
+  if (batch?.length) {
+    const failed = batch
+      .map((b, i) => ({ ...b, i }))
+      .filter((b) => !b.ok)
+      .map((b) => `${b.i + 1} ${JSON.stringify(b.params)} (${b.badge})`);
+    lines.push(
+      `batch: ${batch.filter((b) => b.ok).length}/${batch.length} passed${failed.length ? `; failed: ${failed.slice(0, 10).join(", ")}${failed.length > 10 ? ", …" : ""}` : ""}`,
+    );
+  }
+  if (checkpoint) {
+    lines.push(
+      `checkpoint: ${checkpoint.resumed ? "resumed from a checkpoint" : "started fresh"}, saved ${checkpoint.saved} time${checkpoint.saved === 1 ? "" : "s"}`,
+    );
+  }
+  if (artifacts) {
+    const list = (refs: { name: string; hash: string }[]) =>
+      refs.map((r) => `${r.name} (${short(r.hash)})`).join(", ");
+    const parts = [
+      artifacts.saved.length && `saved ${list(artifacts.saved)}`,
+      artifacts.loaded.length && `loaded ${list(artifacts.loaded)}`,
+      artifacts.verified.length && `verified ${list(artifacts.verified)}`,
+    ].filter(Boolean);
+    if (parts.length) {
+      lines.push(`artifacts: ${parts.join("; ")}`);
+    }
+    for (const note of artifacts.notes ?? []) {
+      lines.push(`artifacts: ${note}`);
+    }
+  }
+  return lines;
+}

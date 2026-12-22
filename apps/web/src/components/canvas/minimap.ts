@@ -14,6 +14,7 @@ function baseColor({ data }: CardFlowNode) {
     case "note":
       return "var(--color-lm-note)";
     case "python":
+    case "cpp":
       return "var(--color-lm-teal-soft)";
     case "goal":
     case "hypothesis":

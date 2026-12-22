@@ -2,11 +2,16 @@ import { Children, isValidElement, type ReactNode } from "react";
 import { CodeBlock } from "./CodeBlock";
 import ReactMarkdown, { type Options } from "react-markdown";
 import rehypeKatex from "rehype-katex";
+import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import "katex/dist/katex.min.css";
 import { normalizeMath, wrapBareMath } from "../../lib/math";
 
-const remarkPlugins: Options["remarkPlugins"] = [remarkMath];
+// singleTilde off so "~" (approximately) in math-heavy text never strikes through.
+const remarkPlugins: Options["remarkPlugins"] = [
+  [remarkGfm, { singleTilde: false }],
+  remarkMath,
+];
 const rehypePlugins: Options["rehypePlugins"] = [
   [rehypeKatex, { throwOnError: false, errorColor: "var(--color-lm-danger)" }],
 ];
@@ -25,7 +30,18 @@ function MarkdownPre({ children }: { children?: ReactNode }) {
   );
 }
 
-const components: Options["components"] = { pre: MarkdownPre };
+function MarkdownTable({ children }: { children?: ReactNode }) {
+  return (
+    <div className="markdown-table">
+      <table>{children}</table>
+    </div>
+  );
+}
+
+const components: Options["components"] = {
+  pre: MarkdownPre,
+  table: MarkdownTable,
+};
 
 export function Markdown({
   children,

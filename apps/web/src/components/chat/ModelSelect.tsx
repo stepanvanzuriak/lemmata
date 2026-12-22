@@ -35,7 +35,7 @@ export function ModelSelect({
     >
       {label && <Label>{label}</Label>}
       <Select.Trigger>
-        <Select.Value />
+        <Select.Value className="min-w-0 truncate" />
         <Select.Indicator />
       </Select.Trigger>
       <Select.Popover>

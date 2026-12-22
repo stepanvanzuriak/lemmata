@@ -1,3 +1,4 @@
+import { syncCanvas } from "../folders.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { Handler } from "hono";
@@ -16,6 +17,8 @@ export function mcpHandler(deps: ToolDeps): Handler {
       return c.json({ error: "unknown run" }, 401);
     }
 
+    const sync = () => syncCanvas(deps.db, deps.workspaceDir, run.canvasId);
+    await sync();
     const server = new McpServer(
       { name: "lemmata", version: VERSION },
       {
@@ -32,8 +35,16 @@ export function mcpHandler(deps: ToolDeps): Handler {
 
     const attemptId = deps.devMode ? run.attemptId : undefined;
     const record = async (kind: string, data: unknown) => {
-      if (attemptId) {
+      if (!attemptId) {
+        return;
+      }
+      try {
         await addAttemptEvent(deps.db, attemptId, kind, data);
+      } catch (error) {
+        console.error(
+          `Could not record ${kind} for attempt ${attemptId}:`,
+          error,
+        );
       }
     };
     const request = attemptId
@@ -59,6 +70,7 @@ export function mcpHandler(deps: ToolDeps): Handler {
           body: result,
         });
       }
+      await sync();
       return response;
     } catch (error) {
       await record("mcp.error", { request, message: String(error) });

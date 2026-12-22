@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Outlet } from "react-router";
 import clsx from "clsx";
+import { RestartBanner } from "./RestartBanner";
 import { Sidebar } from "./Sidebar";
 import { NavBar } from "./NavBar";
 import { Onboarding } from "../onboarding/Onboarding";
@@ -25,6 +26,7 @@ export function AppShell() {
           fullBleed && "h-full",
         )}
       >
+        {import.meta.env.DEV && <RestartBanner />}
         <NavBar slotRef={setCrumbSlot} />
         <div
           className={

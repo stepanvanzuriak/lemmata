@@ -4,6 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { MathlibStatus, Toolchain } from "shared";
+import type { CppCompiler } from "./cpp.js";
 import type { RunCommand } from "./exec.js";
 
 function version(
@@ -24,8 +25,27 @@ function version(
   });
 }
 
+let compiler: CppCompiler | null = null;
+
+async function detectCompiler(): Promise<CppCompiler | null> {
+  const candidates = [process.env.CXX, "c++", "g++", "clang++"].filter(
+    (cmd): cmd is string => Boolean(cmd),
+  );
+
+  for (const cmd of candidates) {
+    const found = await version(cmd);
+    if (found) {
+      return { cmd, version: found };
+    }
+  }
+  return null;
+}
+
+export const cppCompiler = (): CppCompiler =>
+  compiler ?? { cmd: process.env.CXX || "c++", version: null };
+
 export async function detectToolchain(): Promise<Toolchain> {
-  const [claude, uv, python, lean] = await Promise.all([
+  const [claude, uv, python, lean, cxx] = await Promise.all([
     version("claude"),
     version("uv"),
     version("python3"),
@@ -33,9 +53,11 @@ export async function detectToolchain(): Promise<Toolchain> {
       cwd: mathlibInstalled() ? mathlibDir() : undefined,
       timeout: 30_000,
     }),
+    detectCompiler(),
   ]);
 
-  return { claude, uv, python, lean };
+  compiler = cxx;
+  return { claude, uv, python, lean, cxx: cxx?.version ?? null };
 }
 
 export const BASE_PACKAGES = ["numpy", "sympy", "matplotlib", "manim"];

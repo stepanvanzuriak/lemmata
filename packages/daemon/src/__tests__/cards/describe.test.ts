@@ -46,8 +46,8 @@ it.each(["python", "lean"] as const)(
     expect(describePage(card!, "source", PAGE_CHARS)).toBe(
       `[${card!.id}] source, chars ${PAGE_CHARS}-${PAGE_CHARS + 3} of ${PAGE_CHARS + 3}:\nEND\n[end]`,
     );
-    expect(describePage(card!, "answer", 0)).toBe(
-      `[${card!.id}] has no answer.`,
+    expect(describePage(card!, "criteria", 0)).toBe(
+      `[${card!.id}] has no criteria.`,
     );
   },
 );

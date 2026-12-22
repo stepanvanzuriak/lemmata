@@ -13,7 +13,7 @@ import {
 } from "./db/schema.js";
 import { isoNow } from "./ids.js";
 import { assertModuleName } from "./modules.js";
-import { assertPackages } from "./packages.js";
+import { assertPackages, assertRunSettings } from "./packages.js";
 
 export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 export type Executor = Db | Tx;
@@ -37,6 +37,8 @@ export type NodePosition = {
   w?: number;
   h?: number;
 };
+
+export class EditConflict extends Error {}
 
 export class GoalNodeError extends Error {
   constructor(public readonly nodeId: string) {
@@ -153,6 +155,7 @@ export async function addNode(db: Db, input: NodeInput): Promise<CanvasNode> {
       name: input.payload?.module,
     });
     assertPackages(input.kind, input.payload?.packages);
+    assertRunSettings(input.kind, input.payload);
     const [row] = await tx
       .insert(canvasNode)
       .values({
@@ -178,6 +181,7 @@ export async function updateNode(
   db: Db,
   id: string,
   patch: NodePayload,
+  expectedVersion?: string,
 ): Promise<CanvasNode | undefined> {
   const now = isoNow();
   return db.transaction(async (tx) => {
@@ -190,6 +194,14 @@ export async function updateNode(
       return undefined;
     }
 
+    if (
+      expectedVersion !== undefined &&
+      current.updatedAt !== expectedVersion
+    ) {
+      throw new EditConflict(
+        "This card changed while you were editing it. Copy your edits, then reopen the card to review the latest version.",
+      );
+    }
     const previous = parsePayload(current.payload);
     const payload = { ...previous, ...patch };
 
@@ -205,6 +217,19 @@ export async function updateNode(
       }
     }
 
+    if ("timeoutMinutes" in patch || "params" in patch) {
+      assertRunSettings(current.kind, patch);
+      if ("timeoutMinutes" in patch && patch.timeoutMinutes == null) {
+        delete payload.timeoutMinutes;
+      }
+      if (
+        "params" in patch &&
+        !(patch.params as unknown[] | null | undefined)?.length
+      ) {
+        delete payload.params;
+      }
+    }
+
     if ("packages" in patch) {
       assertPackages(current.kind, patch.packages);
       if (!(patch.packages as string[] | null | undefined)?.length) {
@@ -214,6 +239,7 @@ export async function updateNode(
 
     if (
       ("source" in patch && patch.source !== previous.source) ||
+      JSON.stringify(payload.params) !== JSON.stringify(previous.params) ||
       JSON.stringify(payload.packages) !== JSON.stringify(previous.packages)
     ) {
       delete payload.run;
@@ -339,7 +365,7 @@ export async function deleteEdge(
   return row;
 }
 
-const BRANCHABLE = new Set(["hypothesis", "attack", "statement", "note"]);
+const BRANCHABLE = new Set(["hypothesis", "route", "statement", "note"]);
 
 export function branchCanvas(
   db: Db,

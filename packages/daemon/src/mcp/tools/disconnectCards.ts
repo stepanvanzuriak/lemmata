@@ -52,6 +52,12 @@ export const registerDisconnectCards: RegisterTool = (server, { db, find }) => {
           );
         }
 
+        if (edges.some((e) => e.kind === "answered-by")) {
+          throw new ToolRefusal(
+            "That link attaches the user's answer to their route, so it stays.",
+          );
+        }
+
         for (const edge of edges) {
           await deleteEdge(db, edge.id);
         }

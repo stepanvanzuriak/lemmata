@@ -25,6 +25,7 @@ export async function addAgent(
     role: AgentRole;
     model?: string | null;
     tokenCap?: number | null;
+    unlimited?: boolean;
   },
 ): Promise<CanvasAgent> {
   const [row] = await db.insert(canvasAgent).values(input).returning();
@@ -34,7 +35,11 @@ export async function addAgent(
 export async function updateAgent(
   db: Db,
   id: string,
-  patch: { model?: string | null; tokenCap?: number | null },
+  patch: {
+    model?: string | null;
+    tokenCap?: number | null;
+    unlimited?: boolean;
+  },
 ): Promise<CanvasAgent | undefined> {
   const [row] = await db
     .update(canvasAgent)

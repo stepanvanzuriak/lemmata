@@ -5,14 +5,13 @@ export type AgentRole =
   | "prover"
   | "referee"
   | "literature"
-  | "curator"
   | "reset"
-  | "export";
+  | "export"
+  | "dev";
 
 export type Author = {
   agentId?: string;
   role: AgentRole;
-  learning?: boolean;
 };
 
 export type RunContext = {
@@ -22,6 +21,8 @@ export type RunContext = {
   focus?: string[];
   attemptId?: string;
   requestId?: string;
+  /** The user asked for a human route, or may do so in chat. */
+  humanRoutes?: boolean;
   memorySaved?: number;
   papers?: Map<string, Paper>;
   reads?: Map<string, string>;
@@ -44,16 +45,18 @@ export type CardFields = {
   source?: string;
   module?: string;
   packages?: string[];
+  timeoutMinutes?: number;
+  params?: Record<string, unknown>[];
   author?: string;
   agentId?: string;
   archived?: { at: string; by?: string; reason?: string } | null;
   resolved?: { at: string; by?: string; reason?: string } | null;
   settledAt?: string;
   progress?: CardProgress;
+  assignee?: "ai" | "human";
   taskType?: string;
   criteria?: string;
   resources?: string[];
-  answer?: string;
   submittedAt?: string;
   review?: string;
   reviewedAt?: string;

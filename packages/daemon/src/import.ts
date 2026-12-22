@@ -1,5 +1,6 @@
+import { restoreFile } from "./archiveFiles.js";
 import { mkdir, readdir, rm, rmdir, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { strFromU8, Unzip, UnzipInflate } from "fflate";
 import { z } from "zod";
 import {
@@ -9,6 +10,8 @@ import {
   ulid,
   type Db,
   type Project,
+  upgradeCanvas,
+  upgradeProject,
 } from "core";
 import {
   attemptSchema,
@@ -35,14 +38,17 @@ const manifestSchema = z.object({
 });
 
 const canvasesSchema = z.array(
-  canvasSchema.extend({
-    nodes: z.array(nodeSchema),
-    edges: z.array(edgeSchema),
-    agents: z.array(canvasAgentSchema),
-    messages: z.array(
-      chatMessageSchema.extend({ cards: z.array(z.string()).nullable() }),
-    ),
-  }),
+  z.preprocess(
+    upgradeCanvas,
+    canvasSchema.extend({
+      nodes: z.array(nodeSchema),
+      edges: z.array(edgeSchema),
+      agents: z.array(canvasAgentSchema),
+      messages: z.array(
+        chatMessageSchema.extend({ cards: z.array(z.string()).nullable() }),
+      ),
+    }),
+  ),
 );
 
 const eventSchema = z.object({
@@ -181,7 +187,7 @@ async function claimFolder(dir: string) {
 export async function importProject(
   db: Db,
   body: AsyncIterable<Uint8Array>,
-  { dir, workspaceDir }: { dir: string; workspaceDir: string },
+  { dir }: { dir: string; workspaceDir?: string },
 ): Promise<Project> {
   const createdFolder = await claimFolder(dir);
   const ids = new Map<string, string>();
@@ -197,6 +203,7 @@ export async function importProject(
   const within = (set: Set<string>, id: string | null) =>
     id != null && set.has(id) ? id : null;
   const figureDirs: string[] = [];
+  const createdFiles: string[] = [];
   const nodeIds = new Map<string, string>();
 
   let project: Project | null = null;
@@ -236,9 +243,7 @@ export async function importProject(
         const row = parse(
           name,
           strFromU8(data),
-          projectSchema.extend({
-            mode: projectSchema.shape.mode.default("research"),
-          }),
+          z.preprocess(upgradeProject, projectSchema),
         );
         const [inserted] = await db
           .insert(schema.project)
@@ -246,7 +251,7 @@ export async function importProject(
             id: fresh(row.id),
             title: row.title,
             statement: row.statement,
-            mode: row.mode,
+            familiarity: row.familiarity,
             dir,
             createdAt: row.createdAt,
             updatedAt: isoNow(),
@@ -329,6 +334,8 @@ export async function importProject(
           ...parse(name, remap(JSON.stringify(old)), attemptSchema),
           id: newId(old.id)!,
           canvasId: newId(old.canvasId),
+          requestId: newId(old.requestId),
+          partialReply: null,
         }));
 
         await insertCanvases(db, projectId, canvases, canvasIds);
@@ -420,13 +427,14 @@ export async function importProject(
         continue;
       }
 
+      await restoreFile(dir, name, data, nodeIds, createdFiles);
       const figure = /^figures\/([^/]+)\/([^/]+)$/.exec(name);
 
       if (figure && FIGURE_NAME.test(figure[2]!)) {
         const nodeId = nodeIds.get(figure[1]!);
 
         if (nodeId) {
-          const target = figuresDir(workspaceDir, nodeId);
+          const target = figuresDir(dir, nodeId);
 
           await mkdir(target, { recursive: true });
           figureDirs.push(target);
@@ -447,11 +455,24 @@ export async function importProject(
       await deleteProject(db, project.id).catch(() => {});
     }
 
+    for (const file of createdFiles) {
+      await rm(file, { force: true });
+      await rmdir(dirname(file)).catch(() => {});
+    }
+    for (const path of [
+      "artifacts",
+      ".lemmata/runs",
+      ".lemmata/checkpoints",
+      ".lemmata",
+    ]) {
+      await rmdir(join(dir, path)).catch(() => {});
+    }
     await Promise.all(
       figureDirs.map((path) => rm(path, { recursive: true, force: true })),
     );
 
     if (createdFolder) {
+      await rmdir(join(dir, "figures")).catch(() => {});
       await rmdir(dir).catch(() => {});
     }
 

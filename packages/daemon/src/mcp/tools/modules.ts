@@ -5,7 +5,7 @@ import { indexModule } from "../../cards/moduleIndex.js";
 import { ToolRefusal } from "../../cards/types.js";
 import { guard, type RegisterTool, type ToolContext } from "./shared.js";
 
-const language = z.enum(["python", "lean"]);
+const language = z.enum(["python", "lean", "cpp"]);
 
 async function projectModules(ctx: ToolContext) {
   const { canvas } = await ctx.detail();
@@ -24,7 +24,7 @@ export const registerModules: RegisterTool = (server, ctx) => {
     "get_module_index",
     {
       description:
-        "List the project's module cards (python and lean cards with a module name, importable from any card in the project) and the top-level declarations in them, without full source: name, kind, line range and first signature line. Static outline; unusual syntax may be missed. Use get_module_declaration to read one declaration, get_card on the module card for its imports and shared context.",
+        "List the project's module cards (python, lean and cpp cards with a module name, importable from any card in the project) and the top-level declarations in them, without full source: name, kind, line range and first signature line. Static outline; unusual syntax may be missed. Use get_module_declaration to read one declaration, get_card on the module card for its imports and shared context.",
       inputSchema: {
         language: language.optional(),
         query: z
@@ -59,7 +59,10 @@ export const registerModules: RegisterTool = (server, ctx) => {
                   cardId: m.id,
                   title: clip(m.title, 160),
                   lines: m.source.split("\n").length,
-                  import: `import ${m.name}`,
+                  import:
+                    m.kind === "cpp"
+                      ? `#include "${m.name}.hpp"`
+                      : `import ${m.name}`,
                   ...(m.packages.length > 0 && { packages: m.packages }),
                 }))
               : undefined,

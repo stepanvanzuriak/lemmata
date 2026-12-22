@@ -1,7 +1,7 @@
 import type { CanvasNode } from "shared";
 import { fieldsOf } from "./cards/types.js";
 
-export type TaskRole = "literature" | "curator" | "reset" | "export";
+export type TaskRole = "literature" | "reset" | "export" | "dev";
 
 export type Task = {
   role: TaskRole;
@@ -10,8 +10,8 @@ export type Task = {
 };
 
 const LITERATURE = /^\/literature\s+(\S+)\s*([\s\S]*)$/;
-const TIDY = /^\/tidy\b\s*([\s\S]*)$/;
 const EXPORT = /^\/export\b\s*([\s\S]*)$/;
+const DEV = /^\/dev\s+([\s\S]+)$/;
 const RESET = /^\/reset\b\s*([\s\S]*)$/;
 
 export function parseTask(text: string): Task | null {
@@ -26,10 +26,10 @@ export function parseTask(text: string): Task | null {
     };
   }
 
-  const tidy = trimmed.match(TIDY);
+  const dev = trimmed.match(DEV);
 
-  if (tidy) {
-    return { role: "curator", ref: "goal", instructions: tidy[1]!.trim() };
+  if (dev) {
+    return { role: "dev", ref: "goal", instructions: dev[1]!.trim() };
   }
 
   const reset = trimmed.match(RESET);
@@ -58,10 +58,8 @@ export function taskPrompt(
 ) {
   const prompts: Record<TaskRole, string> = {
     literature: `Check the literature for ${describe(target)}. Record the result on the literature card ${literatureCard?.id} with record_literature.`,
-    curator:
-      "Tidy this canvas: merge the notes on each hypothesis into one summary, archive dead ends, and write the Canvas summary.",
-    reset:
-      "Reset this canvas to its key points: write a few short cards with the essential results, open gaps and one next step, without the research history or citation trails. After you write key points, only the goal and new non-module cards stay visible. All modules, including new ones, are automatically archived. Archived modules remain importable.",
+    dev: "Change the Lemmata app as the user asks below.",
+    reset: "Reset this canvas to its key points.",
     export: `Write this canvas up as a complete preprint, as LaTeX and as HTML, answering ${describe(target)}. Read every card on the canvas, account for all of them, and end with finish_preprint.`,
   };
   const prompt = prompts[task.role];

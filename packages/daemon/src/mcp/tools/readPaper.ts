@@ -1,5 +1,6 @@
+import type { PaperPayload } from "shared";
 import { z } from "zod";
-import { fetchPaperSource } from "../../cards/paper.js";
+import { citationOf, fetchPaperSource, providerOf } from "../../cards/paper.js";
 import {
   contentsOf,
   matchesOf,
@@ -10,15 +11,15 @@ import { cardRef, guard, type RegisterTool } from "./shared.js";
 
 export const registerReadPaper: RegisterTool = (
   server,
-  { db, run, arxiv, workspaceDir },
+  { db, run, arxiv, github, web, workspaceDir },
 ) => {
   server.registerTool(
     "read_paper",
     {
       description: [
-        "Read a paper card's full text (the arXiv source, LaTeX) one part at a time; the first call fetches and caches it.",
+        "Read a paper card's full text one part at a time: the LaTeX source for arXiv and LaTeX links, the extracted text for PDFs. The first call fetches and caches it.",
         "With neither section nor query: the abstract and the list of sections. section: an index or part of a title from that list; returns that part, clipped at about 6000 characters. query: literal text to find (case-insensitive); returns up to max passages (default and most 5) with their surroundings, which is the way to locate one step or theorem.",
-        "Use arXiv:<id> when citing it; the source can differ from the published version.",
+        "Cite it as the result says (arXiv:<id> or its link); an arXiv source can differ from the published version, and PDF text loses some formula layout.",
       ].join(" "),
       inputSchema: {
         card: cardRef,
@@ -31,11 +32,12 @@ export const registerReadPaper: RegisterTool = (
       guard(async () => {
         const { card: paperCard, paper } = await fetchPaperSource(
           db,
-          arxiv,
+          { arxiv, github, web },
           workspaceDir,
           run,
           card,
         );
+        const p = paperCard.payload as Partial<PaperPayload>;
 
         if (section) {
           return sectionOf(paper, section);
@@ -43,10 +45,10 @@ export const registerReadPaper: RegisterTool = (
         if (query) {
           return matchesOf(paper, query, max ?? MAX_MATCHES);
         }
-        return contentsOf(
-          paper,
-          (paperCard.payload as { abstract?: string }).abstract,
-        );
+        return [
+          `Cite as ${citationOf(p)}${providerOf(p) === "github" && p.commit ? ` (commit ${p.commit.slice(0, 7)})` : ""}.`,
+          contentsOf(paper, p.abstract),
+        ].join("\n\n");
       }),
   );
 };

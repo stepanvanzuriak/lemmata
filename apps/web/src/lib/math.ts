@@ -1,6 +1,20 @@
 const displayBlock = (tex: string) => `\n$$\n${tex.trim()}\n$$\n`;
 
+const CODE = /(^[ \t]*(`{3,}|~{3,})[\s\S]*?^[ \t]*\2[ \t]*$|(`+)[\s\S]*?\3)/m;
+
+function outsideCode(text: string, transform: (plain: string) => string) {
+  return text
+    .split(new RegExp(CODE.source, "gm"))
+    .filter((_, index) => index % 4 === 0 || index % 4 === 1)
+    .map((part, index) => (index % 2 === 1 ? part : transform(part)))
+    .join("");
+}
+
 export function normalizeMath(text: string) {
+  return outsideCode(text, normalizePlain);
+}
+
+function normalizePlain(text: string) {
   return text
     .replace(/\\\[([\s\S]+?)\\\]/g, (_, tex: string) => displayBlock(tex))
     .replace(/^[ \t]*\$\$([^\n]+?)\$\$[ \t]*$/gm, (_, tex: string) =>

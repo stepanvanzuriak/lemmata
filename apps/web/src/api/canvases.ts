@@ -59,11 +59,19 @@ export async function addNode({
 export async function updateNode({
   id,
   patch,
+  expectedVersion,
 }: {
   id: string;
+  expectedVersion?: string;
   patch: UpdateNodeRequest;
 }) {
-  const { data } = await api.patch<CanvasNode>(`/nodes/${id}`, patch);
+  const { data } = await api.patch<CanvasNode>(
+    `/nodes/${id}`,
+    patch,
+    expectedVersion
+      ? { headers: { "If-Match": JSON.stringify(expectedVersion) } }
+      : undefined,
+  );
 
   return data;
 }
@@ -122,25 +130,62 @@ export async function runNode(id: string) {
   return data;
 }
 
+export async function stopNode(id: string) {
+  const { data } = await api.post<{ stopped: number }>(`/nodes/${id}/stop`);
+
+  return data;
+}
+
 export async function addPaper({
   canvasId,
-  arxivId,
+  id,
   connectFrom,
 }: {
   canvasId: string;
-  arxivId: string;
+  id: string;
   connectFrom?: string;
 }) {
   const { data } = await api.post<CanvasNode>(`/canvases/${canvasId}/papers`, {
-    arxivId,
+    id,
     connectFrom,
   });
 
   return data;
 }
 
+export async function addRepository({
+  canvasId,
+  url,
+  ref,
+  connectFrom,
+}: {
+  canvasId: string;
+  url: string;
+  ref?: string;
+  connectFrom?: string;
+}) {
+  const { data } = await api.post<CanvasNode>(
+    `/canvases/${canvasId}/repositories`,
+    { url, ref, connectFrom },
+  );
+
+  return data;
+}
+
 export async function fetchPaperSource(id: string) {
   const { data } = await api.post<CanvasNode>(`/nodes/${id}/source`);
+
+  return data;
+}
+
+export async function getNode(id: string) {
+  const { data } = await api.get<CanvasNode>(`/nodes/${id}`);
+
+  return data;
+}
+
+export async function archiveNode(id: string) {
+  const { data } = await api.post<CanvasNode>(`/nodes/${id}/archive`);
 
   return data;
 }
@@ -190,6 +235,8 @@ export async function deleteEdge(id: string) {
 }
 
 export const canvasKey = (id: string) => ["canvas", id] as const;
+export const nodeKey = (canvasId: string, id: string) =>
+  [...canvasKey(canvasId), "node", id] as const;
 export const canvasesKey = (projectId: string) =>
   ["canvases", projectId] as const;
 
@@ -205,7 +252,17 @@ export function useCanvas(id: string) {
   return useQuery({
     queryKey: canvasKey(id),
     queryFn: () => getCanvas(id),
+    refetchOnWindowFocus: "always",
+    refetchInterval: 5000,
     enabled: Boolean(id),
+  });
+}
+
+export function useNode(canvasId: string, id: string) {
+  return useQuery({
+    queryKey: nodeKey(canvasId, id),
+    queryFn: () => getNode(id),
+    refetchOnWindowFocus: "always",
   });
 }
 
@@ -308,16 +365,38 @@ export function useRunNode(canvasId: string) {
   return useCanvasMutation(canvasId, runNode);
 }
 
+export function useStopNode(canvasId: string) {
+  return useCanvasMutation(canvasId, stopNode);
+}
+
 export function useAddPaper(canvasId: string) {
   return useCanvasMutation(
     canvasId,
-    (input: { arxivId: string; connectFrom?: string }) =>
+    (input: { id: string; connectFrom?: string }) =>
       addPaper({ canvasId, ...input }),
+  );
+}
+
+export function useAddRepository(canvasId: string) {
+  return useCanvasMutation(
+    canvasId,
+    (input: { url: string; ref?: string; connectFrom?: string }) =>
+      addRepository({ canvasId, ...input }),
   );
 }
 
 export function useFetchPaperSource(canvasId: string) {
   return useCanvasMutation(canvasId, fetchPaperSource);
+}
+
+export function useArchiveNode(canvasId: string) {
+  const queryClient = useQueryClient();
+
+  return useCanvasMutation(canvasId, async (id: string) => {
+    const node = await archiveNode(id);
+    queryClient.setQueryData(nodeKey(canvasId, id), node);
+    return node;
+  });
 }
 
 export function useDeleteNode(canvasId: string) {

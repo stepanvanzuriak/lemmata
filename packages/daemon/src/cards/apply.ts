@@ -1,14 +1,17 @@
 import { addEdge, addNode, assertPackages, updateNode, type Db } from "core";
 import {
+  isCodeKind,
+  isHumanRoute,
   settleReady,
   type CanvasNode,
   type EdgeKind,
   type NodeKind,
 } from "shared";
-import { attackParent } from "../agents.js";
+import { routeParent } from "../agents.js";
 import { restoreIfArchived } from "./archive.js";
 import { findCard } from "./find.js";
 import { validateCardLatex } from "./latex.js";
+import { isPendingHumanRoute, MAX_OPEN_HUMAN_ROUTES } from "./humanRoutes.js";
 import { unpassedChecks } from "./gating.js";
 import { loadDetail, toCanvasNode } from "./load.js";
 import { freeSpot } from "./place.js";
@@ -26,25 +29,15 @@ export const MAX_NEW_CARDS = 8;
 export const CREATABLE_KINDS = [
   "statement",
   "hypothesis",
-  "attack",
+  "route",
   "python",
   "lean",
+  "cpp",
   "note",
   "memory",
-  "task",
 ] as const satisfies readonly NodeKind[];
 
-const LEARNING_KINDS = new Set<NodeKind>([
-  "statement",
-  "hypothesis",
-  "note",
-  "memory",
-  "task",
-]);
-
-const LEARNER_FIELDS = ["answer", "submittedAt"] as const;
-
-export type NewCard = Omit<CardFields, "agentId"> & {
+export type NewCard = Omit<CardFields, "agentId" | "review"> & {
   kind: (typeof CREATABLE_KINDS)[number];
   connectFrom?: string;
   edgeKind?: EdgeKind;
@@ -53,9 +46,10 @@ export type NewCard = Omit<CardFields, "agentId"> & {
 const STATUSES: Partial<Record<NodeKind, string[]>> = {
   goal: ["open", "proved", "disproved"],
   hypothesis: ["open", "supported", "refuted"],
-  attack: ["open", "worked", "failed"],
-  task: ["accepted", "needs-work"],
+  route: ["open", "worked", "failed"],
 };
+
+const REVIEW_STATUSES = ["worked", "needs-work"];
 
 const SETTLED_STATUSES = new Set([
   "proved",
@@ -70,8 +64,7 @@ const nameOf = (card: CanvasNode) =>
 
 const LABEL_PREFIX: Partial<Record<NodeKind, string>> = {
   hypothesis: "H",
-  attack: "A",
-  task: "T",
+  route: "A",
 };
 
 function nextLabel(nodes: CanvasNode[], prefix: string) {
@@ -84,7 +77,7 @@ function nextLabel(nodes: CanvasNode[], prefix: string) {
 }
 
 function defaultEdge(kind: NodeKind): EdgeKind {
-  if (kind === "python" || kind === "lean") {
+  if (isCodeKind(kind)) {
     return "tested-by";
   }
   return "depends-on";
@@ -112,41 +105,48 @@ export async function createCards(
     validateCardLatex(card);
     assertPackages(card.kind, card.packages);
 
-    if (card.kind === "task" && !run.author.learning) {
-      throw new ToolRefusal(
-        "Task cards are for learning projects. Add a note for the user instead.",
-      );
-    }
-    if (run.author.learning && !LEARNING_KINDS.has(card.kind)) {
-      throw new ToolRefusal(
-        `In a learning project the learner writes ${card.kind} cards. Set a task that asks for it instead.`,
-      );
+    if (card.assignee === "human") {
+      if (card.kind !== "route") {
+        throw new ToolRefusal("Only routes can be assigned to the user.");
+      }
+      if (!run.humanRoutes) {
+        throw new ToolRefusal(
+          "Human routes are created only when the user asks for one. Continue with your own work.",
+        );
+      }
+      if (!(card.markdown ?? card.text)?.trim() || !card.criteria?.trim()) {
+        throw new ToolRefusal(
+          "A human route needs markdown saying exactly what to do and criteria for a complete answer.",
+        );
+      }
     }
   }
 
   const detail = await loadDetail(db, run.canvasId);
   const nodes = [...detail.nodes];
+  const human = cards.filter((card) => card.assignee === "human");
+  const pending = nodes.filter(isPendingHumanRoute);
+
+  if (
+    human.length > 0 &&
+    pending.length + human.length > MAX_OPEN_HUMAN_ROUTES
+  ) {
+    throw new ToolRefusal(
+      `At most ${MAX_OPEN_HUMAN_ROUTES} human routes may be open on a canvas, and ${pending.length} ${pending.length === 1 ? "is" : "are"} already${pending.length ? ` (${pending.map(nameOf).join(", ")})` : ""}. Set only what the user needs next.`,
+    );
+  }
   const edges = [...detail.edges];
   const created: CanvasNode[] = [];
 
   for (const card of cards) {
     const { kind, connectFrom, edgeKind, ...given } = card;
-    const fields: Omit<CardFields, "agentId"> =
-      kind === "task"
-        ? {
-            ...given,
-            answer: undefined,
-            submittedAt: undefined,
-            review: undefined,
-            reviewedAt: undefined,
-          }
-        : given;
+    const fields: Omit<CardFields, "agentId"> = given;
     const parentRef = connectFrom ?? run.target ?? "goal";
     let parent = findCard({ nodes }, parentRef);
     let redirected: CanvasNode | undefined;
 
-    if (kind === "hypothesis" && parent?.kind === "attack") {
-      const hypothesis = attackParent({ nodes, edges }, parent);
+    if (kind === "hypothesis" && parent?.kind === "route") {
+      const hypothesis = routeParent({ nodes, edges }, parent);
       if (hypothesis) {
         redirected = parent;
         parent = hypothesis;
@@ -162,12 +162,12 @@ export async function createCards(
       );
     }
     if (
-      kind === "attack" &&
+      kind === "route" &&
       parent.kind === "hypothesis" &&
       settleReady(parent, { nodes, edges })
     ) {
       throw new ToolRefusal(
-        `${nameOf(parent)} is ready to settle, so it takes no new attacks. Prove or refute it with update_card, or reopen a flawed part first.`,
+        `${nameOf(parent)} is ready to settle, so it takes no new routes. Prove or refute it with update_card, or reopen a flawed part first.`,
       );
     }
 
@@ -175,7 +175,7 @@ export async function createCards(
     const payload = withoutEmpty({
       ...fields,
       label: prefix ? (fields.label ?? nextLabel(nodes, prefix)) : fields.label,
-      status: kind === "task" ? "todo" : prefix ? "open" : undefined,
+      status: prefix ? "open" : undefined,
       agentId: run.author.agentId,
       author:
         fields.author ??
@@ -214,7 +214,7 @@ export async function createCards(
     created.push(node);
     if (redirected) {
       notices.push(
-        `Hypothesis "${fields.title}" hangs from ${nameOf(parent)}, the hypothesis of ${nameOf(redirected)}, not from the attack, so it stays open if the attack fails. Cite it on the attack by its label.`,
+        `Hypothesis "${fields.title}" hangs from ${nameOf(parent)}, the hypothesis of ${nameOf(redirected)}, not from the route, so it stays open if the route fails. Cite it on the route by its label.`,
       );
     }
   }
@@ -248,7 +248,9 @@ export async function updateCard(
 
   if (right === "none") {
     throw new ToolRefusal(
-      `You may not change ${nameOf(card)}. Add a note connected to it instead.`,
+      isHumanRoute(card)
+        ? `${nameOf(card)} is the user's route, so agents do not change it${run.author.role === "referee" ? " until it is submitted" : ""}. Continue with other work.`
+        : `You may not change ${nameOf(card)}. Add a note connected to it instead.`,
     );
   }
   if (right === "status" && keys.some((key) => key !== "status")) {
@@ -270,40 +272,19 @@ export async function updateCard(
       `You may only change the status and review of ${nameOf(card)}.`,
     );
   }
-  if (keys.some((key) => (LEARNER_FIELDS as readonly string[]).includes(key))) {
-    throw new ToolRefusal(
-      `The answer on ${nameOf(card)} is the learner's to write. Put hints in a note connected to it.`,
-    );
+  if (patch.review !== undefined && !isHumanRoute(card)) {
+    throw new ToolRefusal("Only a submitted human route takes a review.");
   }
-  if (
-    run.author.learning &&
-    patch.status !== undefined &&
-    card.kind !== "task"
-  ) {
-    throw new ToolRefusal(
-      `In a learning project the learner settles ${nameOf(card)}. Review their work, or set a task for what is missing.`,
-    );
-  }
-  if (card.kind === "task" && patch.status !== undefined) {
-    if (run.author.role !== "referee") {
+  if (isHumanRoute(card)) {
+    if (!patch.status || !patch.review?.trim()) {
       throw new ToolRefusal(
-        `Only the Reviewer accepts tasks or sends them back. Add a note to ${nameOf(card)} instead.`,
-      );
-    }
-    if (fieldsOf(card).status !== "submitted") {
-      throw new ToolRefusal(
-        `${nameOf(card)} has not been submitted, so there is nothing to review yet.`,
-      );
-    }
-    if (!patch.review?.trim()) {
-      throw new ToolRefusal(
-        `Give a review with the status: a few sentences on what holds and what is missing.`,
+        "Give a status (worked or needs-work) together with a review: a few sentences on what holds and what is missing.",
       );
     }
     patch.reviewedAt = new Date().toISOString();
   }
   if (patch.status !== undefined) {
-    const allowed = STATUSES[card.kind];
+    const allowed = isHumanRoute(card) ? REVIEW_STATUSES : STATUSES[card.kind];
 
     if (!allowed?.includes(patch.status)) {
       throw new ToolRefusal(
@@ -313,7 +294,7 @@ export async function updateCard(
       );
     }
   }
-  if (card.kind === "attack" && patch.status === "worked") {
+  if (card.kind === "route" && patch.status === "worked") {
     const pending = unpassedChecks(detail, card);
 
     if (pending.length > 0) {

@@ -1,9 +1,10 @@
+import { persistentFiles } from "./archiveFiles.js";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { strToU8, Zip, ZipDeflate } from "fflate";
 import type { Db } from "core";
 import { projectExportFileName } from "shared";
-import { figuresDir } from "./runCard.js";
+import { figuresDir, projectFolder } from "./runCard.js";
 
 export const EXPORT_FORMAT = "lemmata-project";
 export const EXPORT_VERSION = 2;
@@ -80,9 +81,9 @@ async function* transcript(db: Db, attemptId: string) {
   }
 }
 
-async function* figures(workspaceDir: string, nodeIds: string[]) {
+async function* figures(root: string, nodeIds: string[]) {
   for (const nodeId of nodeIds) {
-    const dir = figuresDir(workspaceDir, nodeId);
+    const dir = figuresDir(root, nodeId);
     const names = await readdir(dir).catch(() => [] as string[]);
 
     for (const name of names.sort()) {
@@ -151,7 +152,9 @@ async function* entries(
     }),
   );
 
-  yield* figures(workspaceDir, nodeIds);
+  const root = await projectFolder(db, project.id, workspaceDir);
+  yield* figures(root, nodeIds);
+  yield* persistentFiles(root, new Set(nodeIds));
 }
 
 function zipStream(source: AsyncIterable<Entry>): ReadableStream<Uint8Array> {

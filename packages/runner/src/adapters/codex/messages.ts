@@ -42,6 +42,19 @@ export function mapCodexLine(value: unknown): RunEvent[] {
         }
         return events;
       }
+      if (item.type === "file_change" && value.type === "item.completed") {
+        const id = String(item.id ?? "");
+        const changes = Array.isArray(item.changes) ? item.changes : [];
+        return [
+          { type: "tool_use", id, name: "file_change", input: { changes } },
+          {
+            type: "tool_result",
+            id,
+            output: "",
+            isError: item.status === "failed",
+          },
+        ];
+      }
       if (item.type === "command_execution") {
         const events: RunEvent[] = [
           {

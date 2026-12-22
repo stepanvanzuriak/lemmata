@@ -16,6 +16,9 @@ import type {
   RunHandle,
 } from "./runner.js";
 
+/** Abort reason for runs cut off by a shutdown rather than by the user. */
+export const INTERRUPTED = "interrupted";
+
 export type RunAttemptOptions = {
   db: Db;
   adapter: AgentAdapter;
@@ -24,6 +27,7 @@ export type RunAttemptOptions = {
   title: string;
   options: StartOptions;
   maxTokens: number;
+  requestId?: string;
   signal?: AbortSignal;
   onStart?: (attempt: Attempt) => void | Promise<void>;
   transcript?: Record<string, unknown>;
@@ -32,7 +36,9 @@ export type RunAttemptOptions = {
 const STATUS: Record<DoneReason, Exclude<AttemptStatus, "running">> = {
   completed: "done",
   aborted: "aborted",
+  interrupted: "interrupted",
   budget: "stopped_budget",
+  turns: "stopped_turns",
   error: "error",
 };
 
@@ -45,6 +51,7 @@ export async function runAttempt(
     title,
     options,
     maxTokens,
+    requestId,
     signal,
     onStart,
     transcript,
@@ -56,6 +63,7 @@ export async function runAttempt(
     canvasId,
     title,
     model: `${adapter.name}:${options.model?.id ?? ""}`,
+    requestId,
   });
   let handle: RunHandle | undefined;
   let spent = 0;
@@ -100,6 +108,9 @@ export async function runAttempt(
     for await (const event of handle.events) {
       if (event.type === "done") {
         reason = overBudget ? "budget" : event.reason;
+        if (reason === "aborted" && signal?.reason === INTERRUPTED) {
+          reason = "interrupted";
+        }
         await emit({ type: "done", reason });
         break;
       }

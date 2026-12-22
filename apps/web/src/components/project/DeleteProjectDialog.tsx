@@ -24,13 +24,14 @@ export function DeleteProjectDialog({
               <AlertDialog.Header>
                 <AlertDialog.Icon status="danger" />
                 <AlertDialog.Heading>
-                  Delete <Markdown inline>{project.title}</Markdown>?
+                  Remove <Markdown inline>{project.title}</Markdown> from the
+                  workspace?
                 </AlertDialog.Heading>
               </AlertDialog.Header>
               <AlertDialog.Body className="flex flex-col gap-3">
                 <p>
-                  This removes the project and everything Lemmata stored for it.
-                  It can't be undone.
+                  The project folder stays on disk. Use Open folder to add it
+                  back.
                 </p>
                 {project.dir && (
                   <p>
@@ -53,7 +54,7 @@ export function DeleteProjectDialog({
                     deleteProject.mutate(project.id, { onSuccess: close })
                   }
                 >
-                  Delete project
+                  Remove project
                 </Button>
               </AlertDialog.Footer>
             </>

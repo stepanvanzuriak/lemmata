@@ -1,9 +1,11 @@
 import { Link, useParams, useSearchParams } from "react-router";
 import { Button } from "@heroui/react";
 import clsx from "clsx";
-import type { DebugEvent } from "shared";
-import { useDebugAttempts, useDebugEvents } from "../api/debug";
+import type { DebugAttempt, DebugEvent } from "shared";
+import { useDebugAttempts, useDebugEvents, useDebugJobs } from "../api/debug";
+import { Elapsed } from "../components/common/Elapsed";
 import { Empty, ErrorNote, Loading } from "../components/common/State";
+import { formatClock, formatElapsed } from "../lib/time";
 
 function preview(event: DebugEvent) {
   const data = event.data as Record<string, unknown> | null;
@@ -30,22 +32,76 @@ function preview(event: DebugEvent) {
   return "";
 }
 
+const ROW = "flex min-w-0 items-baseline gap-2 px-2 py-1 text-xs";
+const PANEL =
+  "divide-y divide-lm-hair rounded-lg border border-lm-line bg-lm-surface";
+
 function TranscriptEvent({ event }: { event: DebugEvent }) {
   return (
-    <details className="min-w-0 rounded-lg border border-lm-line bg-lm-surface p-3">
-      <summary className="cursor-pointer text-sm">
-        <span className="mr-2 font-mono text-xs text-lm-muted">
-          #{event.id} · {event.createdAt}
-        </span>
-        <span className="font-semibold">{event.kind}</span>
-        <span className="mt-1 block truncate text-lm-muted">
-          {preview(event)}
-        </span>
+    <details className="min-w-0">
+      <summary className={clsx(ROW, "cursor-pointer")}>
+        <time
+          className="shrink-0 font-mono text-lm-muted"
+          title={`#${event.id} · ${event.createdAt}`}
+        >
+          {formatClock(event.createdAt)}
+        </time>
+        <span className="shrink-0 font-semibold">{event.kind}</span>
+        <span className="min-w-0 truncate text-lm-muted">{preview(event)}</span>
       </summary>
-      <pre className="mt-3 max-h-160 overflow-auto rounded bg-lm-paper p-3 font-mono text-xs break-all whitespace-pre-wrap">
+      <pre className="m-0 max-h-120 overflow-auto bg-lm-paper p-2 font-mono text-[11px] break-all whitespace-pre-wrap">
         {JSON.stringify(event.data, null, 2)}
       </pre>
     </details>
+  );
+}
+
+function RunTime({ attempt }: { attempt: DebugAttempt }) {
+  const started = Date.parse(attempt.startedAt);
+
+  if (attempt.status === "running") {
+    return <Elapsed since={started} />;
+  }
+  return attempt.finishedAt ? (
+    <span className="tabular-nums">
+      {formatElapsed(Date.parse(attempt.finishedAt) - started)}
+    </span>
+  ) : null;
+}
+
+function RunningJobs({ canvasId }: { canvasId: string }) {
+  const jobs = useDebugJobs(canvasId);
+
+  return (
+    <section aria-label="Running jobs" className="flex flex-col gap-1">
+      <h2 className="m-0 text-xs font-semibold text-lm-muted">
+        Running jobs{jobs.data ? ` (${jobs.data.length})` : ""}
+      </h2>
+      {jobs.error ? (
+        <ErrorNote error={jobs.error} onRetry={() => jobs.refetch()} />
+      ) : (
+        jobs.data &&
+        jobs.data.length > 0 && (
+          <ul className={clsx("m-0 list-none p-0", PANEL)}>
+            {jobs.data.map((job) => (
+              <li key={job.id} className={ROW}>
+                <span className="shrink-0 font-semibold">
+                  {job.kind === "python" ? "Python" : "Lean"}{" "}
+                  {job.cardId ? "card" : "check"}
+                </span>
+                <span
+                  className="min-w-0 flex-1 truncate font-mono text-lm-muted"
+                  title={job.cardId ?? job.title}
+                >
+                  {job.title || job.cardId}
+                </span>
+                <Elapsed since={job.startedAt} />
+              </li>
+            ))}
+          </ul>
+        )
+      )}
+    </section>
   );
 }
 
@@ -59,31 +115,25 @@ export function DebugPage() {
   const events = transcript.data?.pages.flatMap((page) => page.events) ?? [];
 
   return (
-    <div className="flex min-w-0 flex-col gap-5">
-      <div>
-        <Link to={`/canvas/${id}`} className="text-sm text-lm-accent-ink">
-          ← Back to canvas
+    <div className="flex min-w-0 flex-col gap-3">
+      <div className="flex items-baseline gap-3">
+        <h1 className="m-0 text-base font-semibold">Debug</h1>
+        <Link to={`/canvas/${id}`} className="text-xs text-lm-accent-ink">
+          ← Canvas
         </Link>
-        <h1 className="mt-3 mb-1 text-2xl font-semibold">Agent transcripts</h1>
-        <p className="m-0 text-sm text-lm-muted">
-          Development only · Saved per canvas · Refreshes every two seconds.
-          Expand an event to read its full payload.
-        </p>
       </div>
+      <RunningJobs canvasId={id} />
       {attempts.error ? (
         <ErrorNote error={attempts.error} onRetry={() => attempts.refetch()} />
       ) : attempts.isPending ? (
         <Loading label="Loading runs..." />
       ) : attempts.data.length === 0 ? (
-        <Empty
-          title="No runs yet"
-          description="Start an agent task on this canvas to record a transcript."
-        />
+        <Empty title="No agent runs yet" />
       ) : (
-        <div className="grid min-w-0 gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
+        <div className="grid min-w-0 items-start gap-3 lg:grid-cols-[15rem_minmax(0,1fr)]">
           <nav
             aria-label="Agent runs"
-            className="flex max-h-160 flex-col gap-2 overflow-y-auto"
+            className={clsx("max-h-160 overflow-y-auto", PANEL)}
           >
             {attempts.data.map((attempt) => (
               <button
@@ -91,37 +141,36 @@ export function DebugPage() {
                 type="button"
                 onClick={() => setParams({ attempt: attempt.id })}
                 aria-current={attempt.id === selected?.id ? "true" : undefined}
+                title={`${attempt.title}\n${attempt.startedAt}`}
                 className={clsx(
-                  "min-w-0 cursor-pointer rounded-lg border p-3 text-left",
-                  attempt.id === selected?.id
-                    ? "border-lm-accent bg-lm-accent-soft"
-                    : "border-lm-line bg-lm-surface",
+                  "block w-full min-w-0 cursor-pointer px-2 py-1 text-left text-xs",
+                  attempt.id === selected?.id && "bg-lm-accent-soft",
                 )}
               >
-                <span
-                  className="block truncate text-sm font-semibold"
-                  title={attempt.title}
-                >
+                <span className="block truncate font-semibold">
                   {attempt.title}
                 </span>
-                <span className="mt-1 block text-xs text-lm-muted">
-                  {attempt.status} · {attempt.startedAt}
-                </span>
-                <span className="block truncate font-mono text-xs text-lm-muted">
-                  {attempt.model}
+                <span className="flex gap-2 text-lm-muted">
+                  <span className="min-w-0 flex-1 truncate">
+                    {attempt.status} · {formatClock(attempt.startedAt)}
+                  </span>
+                  <RunTime attempt={attempt} />
                 </span>
               </button>
             ))}
           </nav>
           <section
             aria-label="Run transcript"
-            className="flex min-w-0 flex-col gap-2"
+            className="flex min-w-0 flex-col gap-1"
           >
             {selected ? (
               <>
-                <div className="text-sm text-lm-muted">
-                  {selected.status} · {events.length} events loaded ·{" "}
-                  <span className="font-mono break-all">{selected.id}</span>
+                <div
+                  className="truncate text-xs text-lm-muted"
+                  title={selected.id}
+                >
+                  {selected.model ?? "default model"} · {events.length}
+                  {transcript.hasNextPage ? "+" : ""} events
                 </div>
                 {transcript.error ? (
                   <ErrorNote
@@ -131,17 +180,17 @@ export function DebugPage() {
                 ) : transcript.isPending ? (
                   <Loading label="Loading transcript..." />
                 ) : events.length === 0 ? (
-                  <Empty
-                    title="No recorded events"
-                    description="Runs started before development recording was enabled have no transcript."
-                  />
+                  <Empty title="No recorded events" />
                 ) : (
-                  events.map((event) => (
-                    <TranscriptEvent key={event.id} event={event} />
-                  ))
+                  <div className={PANEL}>
+                    {events.map((event) => (
+                      <TranscriptEvent key={event.id} event={event} />
+                    ))}
+                  </div>
                 )}
                 {transcript.hasNextPage && (
                   <Button
+                    size="sm"
                     variant="secondary"
                     isPending={transcript.isFetchingNextPage}
                     onPress={() => {
@@ -153,10 +202,7 @@ export function DebugPage() {
                 )}
               </>
             ) : (
-              <Empty
-                title="Select a run"
-                description="Choose a run from this canvas to inspect its transcript."
-              />
+              <Empty title="Select a run" />
             )}
           </section>
         </div>

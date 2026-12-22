@@ -4,6 +4,7 @@ import { literatureCardFor, recordLiterature } from "../../cards/literature.js";
 import { findCard } from "../../cards/find.js";
 import { loadDetail } from "../../cards/load.js";
 import { addPaper } from "../../cards/paper.js";
+import { sourcesWith } from "../helpers/sources.js";
 import { feedArxiv } from "../helpers/arxiv.js";
 import { canvasSetup } from "./helpers.js";
 
@@ -39,7 +40,9 @@ it("lets any agent fill a literature card, once per target", async () => {
 
 it("accepts a paper card on the canvas as a source without asking arXiv", async () => {
   const { db, run } = await canvasSetup({ role: "prover", agentId: "p1" });
-  const paper = await addPaper(db, feedArxiv, run, { id: "1208.0053" });
+  const paper = await addPaper(db, sourcesWith(feedArxiv), "/tmp/ws", run, {
+    id: "1208.0053",
+  });
   const goal = findCard(await loadDetail(db, run.canvasId), "goal")!;
   const { card } = await literatureCardFor(
     db,

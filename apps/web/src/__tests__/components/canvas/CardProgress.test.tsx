@@ -85,8 +85,8 @@ it("collapses to a one-line summary and expands again", () => {
 });
 
 it("names the card by id in the prover request", () => {
-  const attack = { id: "01ABC", kind: "attack", payload: { label: "A413" } };
-  const request = workOnStep(attack as CanvasNode, "Chain rule");
+  const route = { id: "01ABC", kind: "route", payload: { label: "A413" } };
+  const request = workOnStep(route as CanvasNode, "Chain rule");
   expect(request.startsWith("/prover 01ABC Work on this step")).toBe(true);
   expect(request).toContain("Chain rule");
   expect(request).toContain("update_progress");

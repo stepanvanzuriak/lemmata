@@ -21,6 +21,15 @@ it("leaves $$ inside a sentence alone", () => {
   expect(normalizeMath("so $$x$$ holds")).toBe("so $$x$$ holds");
 });
 
+it("leaves inline code and fenced blocks alone", () => {
+  expect(normalizeMath("use `fun x => \\(x\\)` and \\(y\\)")).toBe(
+    "use `fun x => \\(x\\)` and $y$",
+  );
+  expect(normalizeMath("```lean\n$$a$$\n\\[b\\]\n```\n\\[c\\]")).toBe(
+    "```lean\n$$a$$\n\\[b\\]\n```\n\n$$\nc\n$$\n",
+  );
+});
+
 it.each([
   [
     "Melchior bound: f_k(n) <= n(n-1)/(k(k-1)+2(k-3))",

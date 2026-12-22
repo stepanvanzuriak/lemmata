@@ -196,12 +196,29 @@ it("saves open figures into outDir even when the card raises", async () => {
   ]);
 });
 
-it("writes nothing when matplotlib was never imported", async () => {
+it("writes no figures when matplotlib was never imported, only run stats", async () => {
   const outDir = await mkdtemp(join(tmpdir(), "lemmata-fig-"));
 
   await runPython("print(1)", python, { outDir });
 
-  expect(await readdir(outDir)).toEqual([]);
+  expect(await readdir(outDir)).toEqual(["stats.json"]);
+  const stats = JSON.parse(await readFile(join(outDir, "stats.json"), "utf8"));
+  expect(stats.peakMemoryMb).toBeGreaterThan(0);
+  expect(stats.cpuSeconds).toBeGreaterThanOrEqual(0);
+});
+
+it("profiles a run when asked", async () => {
+  const outDir = await mkdtemp(join(tmpdir(), "lemmata-fig-"));
+
+  await runPython(
+    "def slow():\n    return sum(i * i for i in range(20000))\nslow()",
+    python,
+    { outDir, env: { LEMMATA_PROFILE: "1" } },
+  );
+
+  const profile = await readFile(join(outDir, "profile.txt"), "utf8");
+  expect(profile).toContain("cumulative");
+  expect(profile).toContain("slow");
 });
 
 it.skipIf(!hasPillow)("renders a 3D figure from four angles", async () => {

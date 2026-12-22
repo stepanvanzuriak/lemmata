@@ -6,12 +6,12 @@ import {
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 import { createSelectSchema } from "drizzle-orm/zod";
-import type { z } from "zod";
+import { z } from "zod";
 import { isoNow, ulid } from "../../ids.js";
-import { attempt } from "./attempt.js";
+import { attempt, type AttemptStatus } from "./attempt.js";
 import { canvas } from "./canvas.js";
 
-export const AGENT_ROLES = ["prover", "referee"] as const;
+export const AGENT_ROLES = ["assistant", "prover", "referee"] as const;
 export const MESSAGE_ROLES = ["user", "assistant"] as const;
 
 export const canvasAgent = sqliteTable(
@@ -24,6 +24,7 @@ export const canvasAgent = sqliteTable(
     role: text({ enum: AGENT_ROLES }).notNull(),
     model: text(),
     tokenCap: integer("token_cap"),
+    unlimited: integer({ mode: "boolean" }).notNull().default(false),
     createdAt: text("created_at").notNull().$defaultFn(isoNow),
   },
   (table) => [
@@ -56,13 +57,17 @@ export const chatMessage = sqliteTable(
   ],
 );
 
-export const canvasAgentSchema = createSelectSchema(canvasAgent);
+export const canvasAgentSchema = createSelectSchema(canvasAgent, {
+  // Project files and exports from before this field lack it.
+  unlimited: z.boolean().default(false),
+});
 export const chatMessageSchema = createSelectSchema(chatMessage);
 
 export type CanvasAgent = z.infer<typeof canvasAgentSchema>;
 export type AgentRole = (typeof AGENT_ROLES)[number];
 export type ChatMessage = Omit<z.infer<typeof chatMessageSchema>, "cards"> & {
   cards: string[] | null;
+  attemptStatus?: AttemptStatus | null;
 };
 
 export type CardExchange = {

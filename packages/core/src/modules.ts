@@ -3,7 +3,9 @@ import type { Executor } from "./canvases.js";
 import { canvas, canvasNode } from "./db/schema.js";
 import { packagesOf } from "./packages.js";
 
-export type ModuleKind = "python" | "lean";
+export type ModuleKind = "python" | "lean" | "cpp";
+
+export const MODULE_KINDS: readonly ModuleKind[] = ["python", "lean", "cpp"];
 
 const LEAN_RESERVED = new Set([
   "Mathlib",
@@ -37,6 +39,7 @@ const PYTHON_RESERVED = new Set([
   "io",
   "itertools",
   "json",
+  "lemmata",
   "math",
   "matplotlib",
   "mpmath",
@@ -57,8 +60,11 @@ const PYTHON_RESERVED = new Set([
   "typing",
 ]);
 
+const CPP_RESERVED = new Set(["lemmata"]);
+
 const LEAN_NAME = /^[A-Za-z_][A-Za-z0-9_']*(\.[A-Za-z_][A-Za-z0-9_']*)*$/;
 const PYTHON_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const CPP_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,79}$/;
 
 export class ModuleNameError extends Error {
   constructor(message: string) {
@@ -68,7 +74,7 @@ export class ModuleNameError extends Error {
 }
 
 export const isModuleKind = (kind: string): kind is ModuleKind =>
-  kind === "python" || kind === "lean";
+  (MODULE_KINDS as readonly string[]).includes(kind);
 
 export function moduleNameProblem(kind: ModuleKind, name: string) {
   if (kind === "lean") {
@@ -77,6 +83,15 @@ export function moduleNameProblem(kind: ModuleKind, name: string) {
     }
     if (LEAN_RESERVED.has(name.split(".")[0]!)) {
       return `"${name}" would shadow the ${name.split(".")[0]} library; choose another name.`;
+    }
+    return null;
+  }
+  if (kind === "cpp") {
+    if (!CPP_NAME.test(name)) {
+      return `"${name}" is not a C++ module name: use letters, digits and underscores, such as grid_tools; cards include it with #include "grid_tools.hpp".`;
+    }
+    if (CPP_RESERVED.has(name)) {
+      return `"${name}" would shadow the ${name}.hpp helper; choose another name.`;
     }
     return null;
   }
@@ -108,7 +123,7 @@ export async function assertModuleName(
   }
   if (!isModuleKind(kind)) {
     throw new ModuleNameError(
-      `Only python and lean cards can be modules, not a ${kind} card.`,
+      `Only python, lean and cpp cards can be modules, not a ${kind} card.`,
     );
   }
   if (typeof name !== "string") {
@@ -180,7 +195,7 @@ export async function listModules(
         inArray(canvasNode.canvasId, canvases),
         kind
           ? eq(canvasNode.kind, kind)
-          : inArray(canvasNode.kind, ["python", "lean"]),
+          : inArray(canvasNode.kind, [...MODULE_KINDS]),
         isNotNull(module),
       ),
     );

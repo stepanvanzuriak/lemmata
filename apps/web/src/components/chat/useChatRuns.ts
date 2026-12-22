@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import type { CanvasEdge, CanvasNode, ChatMessage, RunInfo } from "shared";
+import type {
+  CanvasEdge,
+  CanvasNode,
+  ChatMessage,
+  ChatRequest,
+  RunInfo,
+} from "shared";
 import { canvasKey } from "../../api/canvases";
 import { memoryKey } from "../../api/memory";
 import {
@@ -58,18 +64,21 @@ export function useChatRuns(
       message,
     ]);
 
-  const send = async (text: string, model: string | null = null) => {
+  const send = async (request: ChatRequest) => {
     let key = "";
     let done = false;
     let lastProblem = "The run failed.";
     setError(null);
 
     try {
-      await streamChat(canvasId, { text, model }, (event) => {
+      await streamChat(canvasId, request, (event) => {
         switch (event.type) {
           case "user":
             key = event.run.runKey;
-            addMessage(event.message);
+            // A continued run belongs to a request that is already listed.
+            if (!("continueAttemptId" in request)) {
+              addMessage(event.message);
+            }
             setRuns((current) => ({
               ...current,
               [key]: {
@@ -162,7 +171,9 @@ export function useChatRuns(
     const before = lastOrphans.current.split(",").filter(Boolean);
     lastOrphans.current = orphanKeys;
 
-    if (before.some((key) => !orphanKeys.split(",").includes(key))) {
+    const now = orphanKeys.split(",").filter(Boolean);
+
+    if (now.join() !== before.join()) {
       queryClient.invalidateQueries({ queryKey: messagesKey(canvasId) });
       queryClient.invalidateQueries({ queryKey: canvasKey(canvasId) });
     }

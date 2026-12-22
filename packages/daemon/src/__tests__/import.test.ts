@@ -22,7 +22,7 @@ import {
 } from "core";
 import { exportProject } from "../export.js";
 import { ImportError, importProject } from "../import.js";
-import { figuresDir } from "../runCard.js";
+import { nodeFiguresDir } from "../runCard.js";
 
 const tmp = (prefix: string) => mkdtemp(join(tmpdir(), prefix));
 
@@ -94,7 +94,7 @@ async function seed(db: Db, workspaceDir: string) {
     attemptId: attempt.id,
   });
 
-  const figures = figuresDir(workspaceDir, a.id);
+  const figures = (await nodeFiguresDir(db, workspaceDir, a.id))!;
 
   await mkdir(figures, { recursive: true });
   await writeFile(join(figures, "fig-1.png"), "png-bytes");
@@ -116,7 +116,7 @@ it("round-trips a project into a new folder with fresh, consistent ids", async (
 
   expect(project).toMatchObject({ title: "Collatz", statement: "3n+1", dir });
   expect(project.id).not.toBe(old.project.id);
-  expect(await readdir(dir)).toEqual([]);
+  expect(await readdir(dir)).toEqual(["figures"]);
   expect(await listProjects(db)).toHaveLength(2);
 
   const detail = await db.query.canvas.findMany({
@@ -167,7 +167,7 @@ it("round-trips a project into a new folder with fresh, consistent ids", async (
   ]);
   expect(
     await readFile(
-      join(figuresDir(workspaceDir, python.id), "fig-1.png"),
+      join((await nodeFiguresDir(db, workspaceDir, python.id))!, "fig-1.png"),
       "utf8",
     ),
   ).toBe("png-bytes");

@@ -173,16 +173,15 @@ export const registerSearchLibraries: RegisterTool = (
     "search_lean",
     {
       description: [
-        "Search the Lean 4 libraries installed for checks: Mathlib, Batteries, Aesop, Qq and the Lean core (Init, Std, Lean). Use it before writing a Lean proof, and before concluding that a lemma is missing; Mathlib names are systematic, so rephrase and try several modes.",
-        "mode name (default): every word of the query must occur in a declaration's name, signature or docstring; name matches rank first. Words are split on case and underscores, so `Nat sub add cancel` finds Nat.sub_add_cancel and `tendsto atTop` finds Filter.Tendsto lemmas. Name pieces follow the statement: mul, add, sub, le, lt, eq, ne, pos, nonneg, zero, one, of (implies), iff, comm, assoc, cancel, self.",
+        "Search the Lean 4 libraries used by checks (Mathlib, Batteries, Aesop, Qq, Lean core). Use it before proving a lemma, and try several phrasings and modes before concluding that one is missing.",
+        "mode name (default): every word of the query must occur in a declaration's name, signature or docstring; name matches rank first. `Nat sub add cancel` finds Nat.sub_add_cancel. Name pieces follow the statement: mul, add, sub, le, lt, pos, nonneg, of (implies), iff, comm, assoc, cancel.",
         "mode regex: a JavaScript regular expression tested against names and signatures, for exact shapes such as `^Finset\\.sum_.*comm`.",
         "mode module: find files by path or module docstring (`Analysis SpecialFunctions Log`), then query their contents with the module's name as a name-mode word.",
-        "mode check: pass an exact declaration name; Lean prints its real elaborated type (`#check @name`) with implicit arguments, after instances and notation are resolved. Use it to confirm a hit before relying on it.",
-        "mode exact or apply: pass a goal as a Lean proposition (e.g. `∀ a b : ℕ, a + b = b + a`); runs `exact?` or `apply?` against all of Mathlib, which finds lemmas by statement rather than by name. Slow (up to a few minutes); results are suggestions to verify with run_card.",
-        "mode source: pass an exact declaration name; returns its file, line and source text (the proof too, up to 150 lines), so you can read how Mathlib proves something or what a definition unfolds to.",
-        "mode grep: a JavaScript regular expression tested against every source line, proofs and comments included, for text the declaration index does not cover (a tactic call, a notation, a pattern inside proofs). Returns module, line and the matching line; follow up with mode source.",
-        "Use these modes rather than shell commands on the library files: they search the same sources the checks build against.",
-        "Results list kind, qualified name, module, line, signature and docstring, 25 per page (use offset). The scan is textual; a declaration made by a macro may be missing, so confirm absence with mode exact or check before giving up.",
+        "mode check: pass an exact declaration name; returns its elaborated type (`#check @name`). Confirm a hit with it before relying on it.",
+        "mode exact or apply: pass a goal as a Lean proposition (e.g. `∀ a b : ℕ, a + b = b + a`); runs `exact?` or `apply?` against Mathlib to find lemmas by statement. Takes up to a few minutes.",
+        "mode source: pass an exact declaration name; returns its source, proof included, up to 150 lines.",
+        "mode grep: a JavaScript regular expression tested against every source line, for text inside proofs, tactics or notation.",
+        "25 results per page (use offset). Declarations made by macros may be missing, so confirm absence with mode exact or check.",
       ].join(" "),
       inputSchema: {
         query: z.string().trim().min(1).max(2000),

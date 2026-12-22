@@ -1,3 +1,4 @@
+import { MCP_TEXT_LIMIT } from "../../mcp/instructions.js";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -86,10 +87,19 @@ it("lists tools for a live secret", async () => {
   });
   const { tools } = await client.listTools();
 
-  expect(client.getInstructions()).toContain("run_card");
+  expect(client.getInstructions()).toContain("get_card");
+  // Claude Code cuts longer ones, so agents would never see the rest.
+  expect(client.getInstructions()!.length).toBeLessThanOrEqual(MCP_TEXT_LIMIT);
+  expect(
+    tools
+      .filter((t) => (t.description?.length ?? 0) > MCP_TEXT_LIMIT)
+      .map((t) => t.name),
+  ).toEqual([]);
   expect(tools.map((t) => t.name).sort()).toEqual([
     "add_paper",
+    "add_repository",
     "archive_cards",
+    "check_cpp",
     "check_lean",
     "check_python",
     "connect_cards",
@@ -100,8 +110,10 @@ it("lists tools for a live secret", async () => {
     "get_card",
     "get_module_declaration",
     "get_module_index",
+    "list_artifacts",
     "read_canvas",
     "read_paper",
+    "read_repository",
     "record_literature",
     "remember",
     "resolve_note",
@@ -112,9 +124,11 @@ it("lists tools for a live secret", async () => {
     "search_literature",
     "search_project_cards",
     "search_python",
+    "search_repository",
     "stop_card",
     "update_card",
     "update_progress",
+    "wait_card",
   ]);
 });
 
@@ -341,6 +355,89 @@ it("indexes module cards, reads one declaration, and runs cards that import them
   });
   expect(clash.isError).toBe(true);
   expect(textOf(clash)).toMatch(/already exists in this project/);
+});
+
+it("adds a checked source as a card when the run matches addCard.when", async () => {
+  const { app, secret } = await setup();
+  const client = await connect(app, {
+    cwd: "/tmp",
+    prompt: "",
+    mcpServers: mcpConfigFor(secret, 4317),
+  });
+
+  const skipped = textOf(
+    await call(client, "check_python", {
+      source: "raise SystemExit(1)",
+      addCard: { when: "passed", title: "Never saved" },
+    }),
+  );
+  expect(skipped).toContain("no card was added (when: passed)");
+  expect((await call(client, "get_card", { id: "Never saved" })).isError).toBe(
+    true,
+  );
+
+  const added = textOf(
+    await call(client, "check_python", {
+      source: "print(6 * 7)",
+      addCard: { title: "Product", text: "Prints `6 * 7`." },
+    }),
+  );
+  expect(added).toContain("stdout:\n42");
+  expect(added).toMatch(/added python card \[[^\]]+\] "Product"/);
+
+  const card = textOf(
+    await call(client, "get_card", { id: "Product", field: "output" }),
+  );
+  expect(card).toContain("42");
+
+  const plotted = await call(client, "check_python", {
+    source: `${STUB_PYPLOT}\nplt._plot(1, title="Curve")`,
+    addCard: { title: "Plot" },
+  });
+  expect(textOf(plotted)).toMatch(/added python card/);
+  expect(plotted.content.filter((c) => c.type === "image")).toHaveLength(1);
+
+  await call(client, "create_cards", {
+    cards: [{ kind: "python", title: "Placeholder", source: "" }],
+  });
+  const filled = textOf(
+    await call(client, "check_python", {
+      source: "print('filled')",
+      addCard: { card: "Placeholder" },
+    }),
+  );
+  expect(filled).toMatch(/saved the source and this result on python card/);
+  expect(
+    textOf(
+      await call(client, "get_card", { id: "Placeholder", field: "source" }),
+    ),
+  ).toContain("print('filled')");
+  expect(
+    textOf(
+      await call(client, "get_card", { id: "Placeholder", field: "output" }),
+    ),
+  ).toContain("filled");
+
+  const wrongKind = await call(client, "check_python", {
+    source: "print(1)",
+    addCard: { card: "goal" },
+  });
+  expect(wrongKind.isError).toBe(true);
+  expect(textOf(wrongKind)).toMatch(/must be a python card/);
+
+  const untitled = await call(client, "check_python", {
+    source: "print(1)",
+    addCard: {},
+  });
+  expect(untitled.isError).toBe(true);
+
+  const withDrafts = await call(client, "check_python", {
+    source: "print(1)",
+    modules: [{ name: "m", source: "" }],
+    addCard: { title: "Drafty" },
+  });
+  expect(withDrafts.isError).toBe(true);
+  expect(textOf(withDrafts)).toMatch(/draft modules/);
 });
 
 it("lets agents list a python card's packages", async () => {
@@ -665,6 +762,60 @@ it("stop_card ends a running card and run_card returns what it printed", async (
   expect(textOf(await call(client, "stop_card", { id: "goal" }))).toContain(
     "cannot be run",
   );
+});
+
+it("runs a card in the background, waits for it, and lists its artifacts", async () => {
+  const { app, secret } = await setup();
+  const client = await connect(app, {
+    cwd: "/tmp",
+    prompt: "",
+    mcpServers: mcpConfigFor(secret, 4317),
+  });
+  const created = await call(client, "create_cards", {
+    cards: [
+      {
+        kind: "python",
+        title: "slow table",
+        source: [
+          "import lemmata, time",
+          "print('building', lemmata.params(), flush=True)",
+          "time.sleep(1)",
+          "lemmata.save('table-%d' % lemmata.params()['k'], list(range(5)))",
+        ].join("\n"),
+      },
+    ],
+  });
+  const id = textOf(created).match(/\[(\w+)\]/)![1]!;
+
+  const started = textOf(
+    await call(client, "run_card", {
+      id,
+      background: true,
+      timeout_minutes: 30,
+      params: [{ k: 1 }, { k: 2 }],
+    }),
+  );
+  expect(started).toContain("in the background");
+
+  const early = textOf(await call(client, "wait_card", { id, minutes: 0.005 }));
+  expect(early).toContain("Still running");
+
+  const done = textOf(await call(client, "wait_card", { id }));
+  expect(done).toContain("Result: Batch 2/2 passed");
+  expect(done).toContain("artifacts: saved table-1");
+  expect(done).toMatch(/resources: peak memory/);
+
+  const card = textOf(await call(client, "get_card", { id }));
+  expect(card).toContain("timeout: 30 min");
+  expect(card).toContain("batch: 2 parameter sets");
+
+  const artifacts = textOf(await call(client, "list_artifacts", {}));
+  expect(artifacts).toContain("table-1 · unverified");
+  expect(artifacts).toContain("table-2 · unverified");
+
+  const single = textOf(await call(client, "run_card", { id, params: [] }));
+  expect(single).toContain("Result: Exit 1");
+  expect(single).toContain("KeyError");
 });
 
 const PAPER_TEX = [

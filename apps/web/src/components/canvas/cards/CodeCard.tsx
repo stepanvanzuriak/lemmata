@@ -1,16 +1,13 @@
 import clsx from "clsx";
 import { Markdown } from "../../common/Markdown";
 import { Figure } from "../Figure";
-import { fieldsOf } from "../kinds";
+import { fieldsOf, moduleImport } from "../kinds";
 import { Card, Header, StatusChip, type CardProps } from "./Card";
 
 export function CodeCard({ node, status }: CardProps) {
   const p = fieldsOf(node);
-  const lastLine = (p.run?.output.stdout || p.run?.output.stderr || "")
-    .trim()
-    .split("\n")
-    .at(-1);
   const isPython = node.kind === "python";
+  const isLean = node.kind === "lean";
   const figures = p.run?.figures ?? [];
 
   return (
@@ -21,16 +18,30 @@ export function CodeCard({ node, status }: CardProps) {
       <div
         className={clsx(
           "flex min-w-0 flex-col gap-1 border-b border-lm-hair px-3.5 py-2.5",
-          isPython ? "text-lm-teal-ink" : "text-lm-muted",
+          isLean ? "text-lm-muted" : "text-lm-teal-ink",
         )}
       >
         <div className="flex min-w-0 items-center gap-2">
           <Header className="whitespace-nowrap">
-            {isPython ? "Python" : p.module ? "Lean" : "Lean check"}
+            {isPython
+              ? "Python"
+              : !isLean
+                ? "C++"
+                : p.module
+                  ? "Lean"
+                  : "Lean check"}
           </Header>
+          {Boolean(p.params?.length) && (
+            <span
+              title="Runs once per parameter set, in parallel"
+              className="rounded bg-lm-hair px-1.5 py-0.5 font-mono text-[10.5px] text-lm-ink2"
+            >
+              batch ×{p.params!.length}
+            </span>
+          )}
           {p.module && (
             <span
-              title={`Other cards import it with: import ${p.module}`}
+              title={`Other cards import it with: ${moduleImport(node.kind, p.module)}`}
               className="min-w-0 truncate rounded bg-lm-hair px-1.5 py-0.5 font-mono text-[10.5px] text-lm-ink2"
             >
               module {p.module}
@@ -46,11 +57,13 @@ export function CodeCard({ node, status }: CardProps) {
           </Markdown>
         )}
       </div>
-      <pre className="m-0 max-h-40 overflow-hidden bg-lm-code px-3.5 py-2.5 font-mono text-[11.5px] leading-[1.6] whitespace-pre-wrap text-lm-code-fg">
-        {p.source || " "}
-      </pre>
+      {figures.length === 0 && (
+        <pre className="m-0 max-h-40 overflow-hidden bg-lm-code px-3.5 py-2.5 font-mono text-[11.5px] leading-[1.6] whitespace-pre-wrap text-lm-code-fg">
+          {p.source || " "}
+        </pre>
+      )}
       {figures.length > 0 && (
-        <div className="flex flex-col border-t border-lm-hair">
+        <div className="flex flex-col">
           <Figure
             nodeId={node.id}
             name={figures[0]!.name}
@@ -67,11 +80,6 @@ export function CodeCard({ node, status }: CardProps) {
       )}
       <div className="flex min-w-0 items-center gap-2 px-3.5 py-2">
         <StatusChip status={status} />
-        {lastLine && (
-          <span className="min-w-0 truncate font-mono text-[11px] text-lm-muted">
-            {lastLine}
-          </span>
-        )}
       </div>
     </Card>
   );

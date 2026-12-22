@@ -1,24 +1,31 @@
 import { updateNode, type AgentRole, type CanvasAgent, type Db } from "core";
-import { settleReady, type CanvasDetail, type CanvasNode } from "shared";
+import {
+  isHumanRoute,
+  settleReady,
+  type CanvasDetail,
+  type CanvasNode,
+  type Familiarity,
+} from "shared";
 import { findCard } from "./cards/find.js";
+import { humanRouteGuide } from "./cards/humanRoutes.js";
 import { fieldsOf } from "./cards/types.js";
 
+type CommandRole = Exclude<AgentRole, "assistant">;
+
 export type Command = {
-  role: AgentRole;
+  role: CommandRole;
   ref: string;
   instructions: string;
+  /** Only add one route to the target, for agents or for the user. */
+  plan?: "ai" | "human";
 };
 
-const COMMAND =
-  /^\/(prover|referee|mentor|reviewer|review)\s+(\S+)\s*([\s\S]*)$/;
-
-const ALIASES: Record<string, AgentRole> = {
-  prover: "prover",
-  mentor: "prover",
-  referee: "referee",
-  reviewer: "referee",
-  review: "referee",
+const PLANS: Record<string, Command["plan"]> = {
+  route: "ai",
+  "human-route": "human",
 };
+
+const COMMAND = /^\/(prover|referee|route|human-route)\s+(\S+)\s*([\s\S]*)$/;
 
 export function parseCommand(text: string): Command | null {
   const match = text.trim().match(COMMAND);
@@ -27,26 +34,29 @@ export function parseCommand(text: string): Command | null {
     return null;
   }
 
+  const plan = PLANS[match[1]!];
+
   return {
-    role: ALIASES[match[1]!]!,
+    role: plan ? "prover" : (match[1] as CommandRole),
     ref: match[2]!,
     instructions: match[3]!.trim(),
+    ...(plan && { plan }),
   };
 }
 
 type Batch = { kind: CanvasNode["kind"]; statuses: string[] };
 
-const BATCH: Record<AgentRole, Record<string, Batch>> = {
+const BATCH: Record<CommandRole, Record<string, Batch>> = {
   prover: { open: { kind: "hypothesis", statuses: ["open"] } },
   referee: {
     settled: { kind: "hypothesis", statuses: ["supported", "refuted"] },
-    submitted: { kind: "task", statuses: ["submitted"] },
+    submitted: { kind: "route", statuses: ["submitted"] },
   },
 };
 const MAX_BATCH = 3;
 
 const batchOf = (command: Command) =>
-  BATCH[command.role][command.ref.toLowerCase()];
+  command.plan ? undefined : BATCH[command.role][command.ref.toLowerCase()];
 
 export const isBatch = (command: Command) => Boolean(batchOf(command));
 
@@ -58,9 +68,7 @@ function batchTargets(command: Command, detail: CanvasDetail) {
       (n) =>
         n.kind === kind &&
         !fieldsOf(n).archived &&
-        statuses.includes(
-          fieldsOf(n).status ?? (kind === "task" ? "todo" : "open"),
-        ),
+        statuses.includes(fieldsOf(n).status ?? "open"),
     )
     .map((n) => fieldsOf(n).label ?? n.id)
     .slice(0, MAX_BATCH);
@@ -71,20 +79,16 @@ const describeTarget = (card: CanvasNode) => {
   return `${card.kind}${label ? ` ${label}` : ""} "${title ?? card.id}" (id ${card.id})`;
 };
 
-function batchTask(command: Command, detail: CanvasDetail, learning = false) {
+function batchTask(command: Command, detail: CanvasDetail) {
   const labels = batchTargets(command, detail);
-  const tasks = batchOf(command)!.kind === "task";
+  const answers = batchOf(command)!.kind === "route";
 
-  if (labels.length === 0 && tasks) {
-    return "There are no submitted tasks to review. Say so and add nothing.";
+  if (labels.length === 0 && answers) {
+    return "There are no submitted human routes to review. Say so and add nothing.";
   }
-  if (labels.length > 0 && tasks) {
-    return `Review these submitted tasks one at a time, in order: ${labels.join(", ")}. For each, accept it or send it back with update_card (status and review). Finish with one line per task: accepted, or what is missing.`;
+  if (labels.length > 0 && answers) {
+    return `Review the user's answers to these submitted human routes one at a time, in order: ${labels.join(", ")}. For each, set status worked or needs-work with a review, using update_card. Finish with one line per route: accepted, or what is missing.`;
   }
-  if (labels.length > 0 && learning && command.role === "prover") {
-    return `For each of these open hypotheses, in order: ${labels.join(", ")}, find the learner's next step and set tasks for it, unless an open task already covers it. Then say in one line per hypothesis what the learner should do next.`;
-  }
-
   if (labels.length === 0) {
     return command.role === "prover"
       ? "There are no open hypotheses. Say so and add nothing."
@@ -94,81 +98,71 @@ function batchTask(command: Command, detail: CanvasDetail, learning = false) {
   const list = labels.join(", ");
 
   if (command.role === "referee") {
-    return `Referee these hypotheses one at a time, in order: ${list}. For each, re-run its checks when the result matters and report gaps as notes. Finish with one line per hypothesis: holds, or what is wrong.`;
+    return `Referee these hypotheses one at a time, in order: ${list}. Finish with one line per hypothesis: holds, or what is wrong.`;
   }
-  return `Work through these open hypotheses one at a time, in order: ${list}. For each, prefer a computation that could settle or sharpen it over restating an approach that already failed on the canvas. Stop after these ${labels.length}, then say in one line per hypothesis what changed.`;
+  return `Work through these open hypotheses one at a time, in order: ${list}. Prefer a computation that could settle or sharpen one over an approach that already failed. Then stop, with one line per hypothesis on what changed.`;
 }
 
-export function attackParent(
+export function routeParent(
   detail: Pick<CanvasDetail, "nodes" | "edges">,
-  attack: CanvasNode,
+  route: CanvasNode,
 ) {
-  const edge = detail.edges.find((e) => e.toNode === attack.id);
+  const edge = detail.edges.find((e) => e.toNode === route.id);
 
   return detail.nodes.find(
     (n) => n.id === edge?.fromNode && n.kind === "hypothesis",
   );
 }
 
-function attackTask(target: CanvasNode, detail?: CanvasDetail) {
-  const parent = detail && attackParent(detail, target);
+function routeTask(target: CanvasNode, detail?: CanvasDetail) {
+  const parent = detail && routeParent(detail, target);
   const on = parent ? ` on ${describeTarget(parent)}` : "";
 
-  return `Carry out the attack ${describeTarget(target)}${on}: work through the argument on its card, with checks on the canvas. The attack exists to settle that hypothesis, so do not weaken or rewrite the hypothesis to fit the attack. Start from the card's progress record if it has one. Mark the attack worked with update_card only when the argument is complete and its checks pass, then settle the hypothesis as supported or refuted accordingly. If the route is blocked (a false step, or a needed lemma that fails or is as hard as the hypothesis), mark it failed and say on the card where and why it breaks; if that suggests another route, add it as a new attack linked to the hypothesis. Otherwise leave it open and record established results, remaining steps and the next step with update_progress, so the next run continues from there.`;
+  return `Work through ${describeTarget(target)}${on}: carry out the argument on its card, with checks on the canvas. When it is complete and its checks pass, mark the route worked and settle the hypothesis. If it breaks, mark it failed, say on the card where and why, and add another route only if the failure suggests one. Otherwise leave it open and end with update_progress. Do not weaken the hypothesis to fit the route.`;
+}
+
+function planTask(
+  plan: "ai" | "human",
+  target: CanvasNode,
+  familiarity: Familiarity,
+) {
+  const only = `Create exactly one route card with connectFrom ${target.id} and nothing else, different from the routes already there. Do not carry it out.`;
+
+  return plan === "ai"
+    ? `Plan one AI route on ${describeTarget(target)}. ${only} Agents read it, the user mostly does not, so keep it to a few lines.`
+    : `The user asked for a human route on ${describeTarget(target)}: work they do themselves to learn. ${only} Set assignee human. ${humanRouteGuide(familiarity)}`;
 }
 
 function taskFor(command: Command, target: CanvasNode, detail?: CanvasDetail) {
+  if (command.role === "referee" && isHumanRoute(target)) {
+    return `Review the user's answer to ${describeTarget(target)}. It is in the notes linked with answered-by. Check it against the criteria, then call update_card with status worked or needs-work and a review.`;
+  }
   if (command.role === "referee") {
     return `Referee ${describeTarget(target)}: check the argument and its links, and report gaps as notes.`;
   }
-  if (target.kind === "attack") {
-    return attackTask(target, detail);
+  if (target.kind === "route") {
+    return routeTask(target, detail);
   }
   if (target.kind === "goal") {
     return `Split the goal ${describeTarget(target)} into hypotheses on the canvas.`;
   }
   if (detail && target.kind === "hypothesis" && settleReady(target, detail)) {
-    return `${describeTarget(target)} is ready to settle: every hypothesis it depends on is decided. Do not create attacks. Check that the combined argument holds and settle it with update_card (supported or refuted) after its checks pass; if a part turns out to be flawed, reopen that part with update_card status open.`;
+    return `${describeTarget(target)} is ready to settle: every hypothesis it depends on is decided. Create no routes. Check the combined argument and settle it with update_card once its checks pass, or reopen a flawed part.`;
   }
   return `Work on ${describeTarget(target)}: prove or refute it, with checks on the canvas.`;
-}
-
-function learningTaskFor(command: Command, target: CanvasNode) {
-  const name = describeTarget(target);
-
-  if (command.role === "referee") {
-    if (target.kind === "task") {
-      const status = fieldsOf(target).status;
-      return status === "submitted"
-        ? `Review the learner's answer to ${name} against its criteria. Accept it or send it back with update_card (status accepted or needs-work, with a review), and report each gap as a checked-by note with a hint.`
-        : `${name} has not been submitted, so it cannot be accepted yet. Look at it and say in one or two sentences whether the task is clear and doable; add nothing.`;
-    }
-    return `Review the learner's work on ${name}: check the argument and its links, and report gaps as checked-by notes with hints. Do not settle it.`;
-  }
-  if (target.kind === "goal") {
-    return `Split the goal ${name} into a few hypotheses the learner must answer, from foundations to the main claim, and set the tasks for the first one: one question per task, never several questions in one.`;
-  }
-  if (target.kind === "task") {
-    const status = fieldsOf(target).status;
-    return status === "needs-work"
-      ? `The learner's answer to ${name} needs work. Read the review and the notes on it, then add one hint note connected to the task that gets them unstuck without giving the answer.`
-      : `Help the learner with ${name}: if it asks more than one question or is too big, split it into one task per question, connected from it, and archive it with archive_cards once its questions are covered; if it is fine, add a hint note only if the canvas shows they are stuck.`;
-  }
-  return `Help the learner with ${name}: connect what is already on the canvas to it, then set tasks for the next step, one question per task (never several questions in one), unless an open task already covers it.`;
 }
 
 export function expandCommand(
   command: Command,
   target: CanvasNode,
   detail?: CanvasDetail,
-  learning = false,
+  familiarity: Familiarity = "some",
 ): string {
-  const task =
-    detail && isBatch(command)
-      ? batchTask(command, detail, learning)
-      : learning
-        ? learningTaskFor(command, target)
-        : taskFor(command, target, detail);
+  const task = command.plan
+    ? planTask(command.plan, target, familiarity)
+    : detail && isBatch(command)
+      ? batchTask(command, detail)
+      : taskFor(command, target, detail);
 
   if (!command.instructions) {
     return task;
@@ -183,7 +177,13 @@ export function findTarget(detail: CanvasDetail, command: Command) {
 export class ConflictError extends Error {
   constructor(
     public readonly code:
-      "claimed" | "busy" | "no_agent" | "no_target" | "no_provider",
+      | "claimed"
+      | "busy"
+      | "no_agent"
+      | "no_target"
+      | "no_provider"
+      | "human_route"
+      | "not_continuable",
     message: string,
   ) {
     super(message);
@@ -194,7 +194,10 @@ export class ConflictError extends Error {
 export async function claim(db: Db, node: CanvasNode, agent: CanvasAgent) {
   const p = node.payload as { status?: string; claimedBy?: string };
 
-  if (node.kind !== "hypothesis" && node.kind !== "attack") {
+  if (
+    (node.kind !== "hypothesis" && node.kind !== "route") ||
+    isHumanRoute(node)
+  ) {
     return;
   }
   if (p.claimedBy && p.claimedBy !== agent.id) {

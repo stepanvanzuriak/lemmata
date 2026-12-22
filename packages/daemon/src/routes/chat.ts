@@ -22,10 +22,16 @@ import { validate } from "../validate.js";
 import { enabledModels } from "../providers.js";
 import { readSettings } from "./settings.js";
 
-const chatSchema = z.object({
-  text: z.string().trim().min(1),
-  model: z.string().trim().min(1).nullish(),
-});
+const chatSchema = z.union([
+  z.object({
+    continueAttemptId: z.string().min(1),
+    automatic: z.boolean().optional(),
+  }),
+  z.object({
+    text: z.string().trim().min(1),
+    model: z.string().trim().min(1).nullish(),
+  }),
+]);
 
 const messagesQuery = z.object({
   limit: z.coerce.number().int().positive().max(200).optional(),
@@ -36,6 +42,7 @@ const agentSchema = z.object({
   role: z.enum(AGENT_ROLES),
   model: z.string().trim().min(1).nullish(),
   tokenCap: z.number().int().positive().nullish(),
+  unlimited: z.boolean().optional(),
 });
 
 const agentPatchSchema = agentSchema.omit({ role: true });

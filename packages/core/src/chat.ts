@@ -15,6 +15,7 @@ import type { Db } from "./db/index.js";
 import {
   attempt,
   chatMessage,
+  type Attempt,
   type CardExchange,
   type ChatMessage,
 } from "./db/schema.js";
@@ -39,16 +40,30 @@ export async function addMessage(
   return row!;
 }
 
+const withStatus = ({
+  attempt: run,
+  ...message
+}: ChatMessage & {
+  attempt?: Pick<Attempt, "status"> | null;
+}): ChatMessage => ({
+  ...message,
+  attemptStatus: run?.status ?? null,
+});
+
+const attemptStatus = { attempt: { columns: { status: true } } } as const;
+
 export async function listMessages(
   db: Db,
   canvasId: string,
   page: { limit?: number; before?: string } = {},
 ): Promise<ChatMessage[]> {
   if (page.limit === undefined) {
-    return db.query.chatMessage.findMany({
+    const all = await db.query.chatMessage.findMany({
       where: { canvasId, archivedBy: { isNull: true } },
       orderBy: { createdAt: "asc" },
+      with: attemptStatus,
     });
+    return all.map(withStatus);
   }
 
   const rows = await db.query.chatMessage.findMany({
@@ -59,9 +74,10 @@ export async function listMessages(
     },
     orderBy: { createdAt: "desc", id: "desc" },
     limit: page.limit,
+    with: attemptStatus,
   });
 
-  return rows.reverse();
+  return rows.reverse().map(withStatus);
 }
 
 export async function archiveMessages(
@@ -145,6 +161,64 @@ const sameRun = (agentId: string | null, target: string | null) =>
     agentId ? eq(chatMessage.agentId, agentId) : isNull(chatMessage.agentId),
     target ? eq(chatMessage.target, target) : isNull(chatMessage.target),
   );
+
+export const ATTEMPT_TITLE = 80;
+
+const FOLLOW_UP = /^(Continue|Resumed): /;
+
+export const attemptTitle = (text: string, followUp?: "Continue" | "Resumed") =>
+  `${followUp ? `${followUp}: ` : ""}${text.slice(0, ATTEMPT_TITLE)}`;
+
+/**
+ * What it takes to continue a stopped run: its attempt and the request that
+ * started it. `latest` is false once anything newer ran in the same thread.
+ */
+export async function findContinuation(
+  db: Db,
+  canvasId: string,
+  attemptId: string,
+): Promise<{
+  attempt: Attempt;
+  request: ChatMessage;
+  latest: boolean;
+} | null> {
+  const reply = await db.query.chatMessage.findFirst({
+    where: {
+      canvasId,
+      attemptId,
+      role: "assistant",
+      archivedBy: { isNull: true },
+    },
+    with: { attempt: true },
+  });
+
+  if (!reply?.attempt) {
+    return null;
+  }
+  const thread = (await db
+    .select()
+    .from(chatMessage)
+    .where(
+      and(
+        eq(chatMessage.canvasId, canvasId),
+        isNull(chatMessage.archivedBy),
+        sameRun(reply.agentId, reply.target),
+      ),
+    )
+    .orderBy(
+      desc(chatMessage.createdAt),
+      desc(chatMessage.id),
+    )) as ChatMessage[];
+  const at = thread.findIndex((m) => m.id === reply.id);
+  const { title } = reply.attempt;
+  // Tasks such as /reset and /export share a thread, so match the text too.
+  const asked = title.replace(FOLLOW_UP, "");
+  const request = thread
+    .slice(at + 1)
+    .find((m) => m.role === "user" && attemptTitle(m.text) === asked);
+
+  return request ? { attempt: reply.attempt, request, latest: at === 0 } : null;
+}
 
 const runKey = (m: ChatMessage) => `${m.agentId ?? ""}|${m.target ?? ""}`;
 

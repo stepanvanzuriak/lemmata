@@ -10,14 +10,16 @@ import {
   TextArea,
   TextField,
 } from "@heroui/react";
-import { Check, ChevronDown, Copy, TrashBin } from "@gravity-ui/icons";
-import { BRANCHABLE_KINDS } from "shared";
+import { Archive, Check, ChevronDown, Copy, TrashBin } from "@gravity-ui/icons";
+import { BRANCHABLE_KINDS, isCodeKind } from "shared";
 import type { CanvasNode, UpdateNodeRequest } from "shared";
 import {
+  useArchiveNode,
   useBranchNode,
   useCanvas,
   useDeleteNode,
   useMarkStepDone,
+  useNode,
   useRestoreNodes,
   useUpdateNode,
 } from "../../api/canvases";
@@ -26,7 +28,14 @@ import { paths } from "../../lib/paths";
 import { CardTags } from "./CardTags";
 import { CodeBlock } from "../common/CodeBlock";
 import { Markdown } from "../common/Markdown";
-import { fieldsOf, isArchived, KIND_LABELS, paperOf } from "./kinds";
+import { ErrorNote, Loading } from "../common/State";
+import {
+  fieldsOf,
+  isArchived,
+  KIND_LABELS,
+  moduleImport,
+  paperOf,
+} from "./kinds";
 import { RunPanel } from "./RunPanel";
 import { AgentActions } from "./AgentActions";
 import { CardHistory } from "./CardHistory";
@@ -35,23 +44,27 @@ import { workOnStep } from "../../lib/progress";
 import { useChatStore } from "../../stores/chat";
 import { LiteraturePanel } from "./LiteraturePanel";
 import { PaperPanel } from "./PaperPanel";
-import { TaskPanel } from "./TaskPanel";
+import { RepositoryPanel } from "./RepositoryPanel";
+import { RoutePanel } from "./RoutePanel";
 
 const STATUSES: Partial<Record<CanvasNode["kind"], string[]>> = {
   goal: ["open", "proved", "disproved"],
   hypothesis: ["open", "supported", "refuted"],
-  attack: ["open", "worked", "failed"],
+  route: ["open", "worked", "failed"],
 };
 
 const READ_ONLY = new Set<CanvasNode["kind"]>([
   "canvas",
   "memory",
   "arxiv",
+  "repository",
   "literature",
 ]);
 
-const isCode = (node: CanvasNode) =>
-  node.kind === "python" || node.kind === "lean";
+const isCode = (node: CanvasNode) => isCodeKind(node.kind);
+
+const canBeModule = (node: CanvasNode) =>
+  node.kind === "python" || node.kind === "lean" || node.kind === "cpp";
 
 function CopyIdButton({ id }: { id: string }) {
   const [copied, setCopied] = useState(false);
@@ -122,12 +135,27 @@ function ReadView({
         <div className="text-sm text-lm-ink2">
           Module <code className="font-mono">{p.module}</code>: other cards in
           this project import it with{" "}
-          <code className="font-mono">import {p.module}</code>.
+          <code className="font-mono">{moduleImport(node.kind, p.module)}</code>
+          .
         </div>
       )}
-      {node.kind === "python" && Boolean(p.packages?.length) && (
+      {node.kind !== "lean" && Boolean(p.packages?.length) && (
         <div className="text-sm text-lm-ink2">
-          Packages: <code className="font-mono">{p.packages!.join(", ")}</code>
+          {node.kind === "cpp" ? "Libraries" : "Packages"}:{" "}
+          <code className="font-mono">{p.packages!.join(", ")}</code>
+        </div>
+      )}
+      {isCode(node) && p.timeoutMinutes !== undefined && (
+        <div className="text-sm text-lm-ink2">
+          Time limit: {p.timeoutMinutes} min
+        </div>
+      )}
+      {isCode(node) && Boolean(p.params?.length) && (
+        <div className="text-sm text-lm-ink2">
+          Runs as a batch of {p.params!.length}:{" "}
+          <code className="font-mono text-xs break-all">
+            {p.params!.map((set) => JSON.stringify(set)).join(" ")}
+          </code>
         </div>
       )}
       {isCode(node) && (
@@ -145,11 +173,12 @@ function EditForm({
   error,
 }: {
   node: CanvasNode;
-  onSave: (patch: UpdateNodeRequest) => void;
+  onSave: (patch: UpdateNodeRequest, expectedVersion: string) => void;
   onCancel: VoidFunction;
   isPending: boolean;
   error?: string;
 }) {
+  const [version] = useState(node.updatedAt);
   const p = fieldsOf(node);
 
   return (
@@ -172,17 +201,20 @@ function EditForm({
           ? {
               title: value("title"),
               source: value("source"),
-              module: value("module").trim(),
-              ...(node.kind === "python" && {
+              ...(canBeModule(node) && { module: value("module").trim() }),
+              ...(node.kind !== "lean" && {
                 packages: parsePackages(value("packages")),
               }),
+              timeoutMinutes: value("timeoutMinutes").trim()
+                ? Number(value("timeoutMinutes"))
+                : null,
             }
           : {
               title: value("title"),
               text: value("text"),
               markdown: value("markdown"),
             };
-        onSave({ ...patch, tags });
+        onSave({ ...patch, tags }, version);
       }}
     >
       <TextField name="title" defaultValue={p.title ?? ""}>
@@ -195,22 +227,47 @@ function EditForm({
       </TextField>
       {isCode(node) ? (
         <>
-          <TextField name="module" defaultValue={p.module ?? ""}>
-            <Label>Module name (optional)</Label>
-            <Input
-              className="font-mono"
-              placeholder={node.kind === "lean" ? "Grid.Bounds" : "grid_tools"}
-            />
-          </TextField>
-          {node.kind === "python" && (
+          {canBeModule(node) && (
+            <TextField name="module" defaultValue={p.module ?? ""}>
+              <Label>Module name (optional)</Label>
+              <Input
+                className="font-mono"
+                placeholder={
+                  node.kind === "lean" ? "Grid.Bounds" : "grid_tools"
+                }
+              />
+            </TextField>
+          )}
+          {node.kind !== "lean" && (
             <TextField
               name="packages"
               defaultValue={p.packages?.join(", ") ?? ""}
             >
-              <Label>PyPI packages (comma separated)</Label>
-              <Input className="font-mono" placeholder="scipy, networkx>=3" />
+              <Label>
+                {node.kind === "cpp"
+                  ? "Libraries to link (comma separated)"
+                  : "PyPI packages (comma separated)"}
+              </Label>
+              <Input
+                className="font-mono"
+                placeholder={
+                  node.kind === "cpp" ? "flint, mpfr" : "scipy, networkx>=3"
+                }
+              />
             </TextField>
           )}
+          <TextField
+            name="timeoutMinutes"
+            defaultValue={p.timeoutMinutes?.toString() ?? ""}
+          >
+            <Label>Time limit in minutes (optional, up to 240)</Label>
+            <Input
+              type="number"
+              min={1}
+              max={240}
+              placeholder={node.kind === "lean" ? "20" : "10"}
+            />
+          </TextField>
           <TextField name="source" defaultValue={p.source ?? ""}>
             <Label>Source</Label>
             <TextArea rows={14} className="font-mono text-xs" />
@@ -245,19 +302,51 @@ function EditForm({
   );
 }
 
-export function CardViewer({
-  canvasId,
-  node,
-  onClose,
-}: {
+type CardViewerProps = {
   canvasId: string;
   node: CanvasNode;
   onClose: VoidFunction;
-}) {
+};
+
+const PANEL =
+  "flex w-96 min-w-0 shrink-0 flex-col gap-4 overflow-y-auto border-l border-lm-line bg-lm-aside p-4";
+
+export function CardViewer(props: CardViewerProps) {
+  return isArchived(props.node) ? (
+    <ArchivedCard {...props} />
+  ) : (
+    <CardDetails {...props} />
+  );
+}
+
+function ArchivedCard(props: CardViewerProps) {
+  const full = useNode(props.canvasId, props.node.id);
+
+  if (full.data) {
+    return <CardDetails {...props} node={full.data} />;
+  }
+  return (
+    <aside aria-label="Card viewer" className={PANEL}>
+      <CloseButton
+        aria-label="Close viewer"
+        className="self-end"
+        onPress={props.onClose}
+      />
+      {full.error ? (
+        <ErrorNote error={full.error} onRetry={() => full.refetch()} />
+      ) : (
+        <Loading label="Loading card..." />
+      )}
+    </aside>
+  );
+}
+
+function CardDetails({ canvasId, node, onClose }: CardViewerProps) {
   const [editing, setEditing] = useState(false);
   const updateNode = useUpdateNode(canvasId);
   const markDone = useMarkStepDone(canvasId);
   const deleteNode = useDeleteNode(canvasId);
+  const archive = useArchiveNode(canvasId);
   const restore = useRestoreNodes(canvasId);
   const branch = useBranchNode(canvasId);
   const navigate = useNavigate();
@@ -271,10 +360,7 @@ export function CardViewer({
   const statuses = STATUSES[node.kind];
 
   return (
-    <aside
-      aria-label="Card viewer"
-      className="flex w-96 min-w-0 shrink-0 flex-col gap-4 overflow-y-auto border-l border-lm-line bg-lm-aside p-4"
-    >
+    <aside aria-label="Card viewer" className={PANEL}>
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
           <span className="min-w-0 truncate font-mono text-[11px] tracking-wide text-lm-muted uppercase">
@@ -354,6 +440,19 @@ export function CardViewer({
               New canvas
             </Button>
           )}
+          {node.kind !== "goal" && !p.archived && (
+            <Button
+              size="sm"
+              variant="tertiary"
+              className="h-8 min-w-0 gap-1.5 px-3 text-sm"
+              aria-label="Archive card"
+              isPending={archive.isPending}
+              onPress={() => archive.mutate(node.id)}
+            >
+              <Archive width={14} height={14} aria-hidden="true" />
+              Archive
+            </Button>
+          )}
           {node.kind !== "goal" && (
             <Button
               size="sm"
@@ -389,13 +488,14 @@ export function CardViewer({
 
       {editing ? (
         <EditForm
+          key={node.id}
           node={node}
           isPending={updateNode.isPending}
           error={updateNode.error?.message}
           onCancel={() => setEditing(false)}
-          onSave={(patch) =>
+          onSave={(patch, expectedVersion) =>
             updateNode.mutate(
-              { id: node.id, patch },
+              { id: node.id, patch, expectedVersion },
               { onSuccess: () => setEditing(false) },
             )
           }
@@ -417,8 +517,17 @@ export function CardViewer({
 
       {node.kind === "arxiv" && <PaperPanel canvasId={canvasId} node={node} />}
 
-      {node.kind === "task" && !editing && (
-        <TaskPanel key={node.id} canvasId={canvasId} node={node} />
+      {node.kind === "repository" && (
+        <RepositoryPanel canvasId={canvasId} node={node} />
+      )}
+
+      {node.kind === "route" && !editing && !p.archived && canvas.data && (
+        <RoutePanel
+          key={node.id}
+          canvasId={canvasId}
+          node={node}
+          detail={canvas.data}
+        />
       )}
 
       {!editing && <CardHistory canvasId={canvasId} nodeId={node.id} />}

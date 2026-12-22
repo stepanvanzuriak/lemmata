@@ -12,22 +12,23 @@ export const LAYER_GAP = 120;
 const WIDTH: Record<NodeKind, number> = {
   goal: 320,
   hypothesis: 340,
-  attack: 340,
+  route: 340,
   statement: 300,
   note: 250,
   memory: 320,
   arxiv: 290,
+  repository: 290,
   literature: 320,
   python: 290,
   lean: 290,
+  cpp: 290,
   canvas: 320,
-  task: 320,
 };
 const HEIGHT: Partial<Record<NodeKind, number>> = {
   python: 200,
   lean: 200,
+  cpp: 200,
   literature: 200,
-  task: 200,
 };
 
 export function cardSize(

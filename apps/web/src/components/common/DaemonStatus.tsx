@@ -8,6 +8,7 @@ const toolNames: Record<keyof Toolchain, string> = {
   lean: "Lean",
   python: "Python",
   uv: "uv",
+  cxx: "C++",
 };
 
 const shortVersion = (version: string) =>

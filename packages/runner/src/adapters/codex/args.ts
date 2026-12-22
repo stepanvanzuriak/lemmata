@@ -7,18 +7,40 @@ function tomlInlineTable(value: Record<string, string>) {
   return `{ ${entries.join(", ")} }`;
 }
 
+const githubDomains = tomlInlineTable({
+  "github.com": "allow",
+  "api.github.com": "allow",
+  "raw.githubusercontent.com": "allow",
+  "codeload.github.com": "allow",
+  "objects.githubusercontent.com": "allow",
+  "release-assets.githubusercontent.com": "allow",
+});
+
+function filesystem({ cwd, editable }: StartOptions) {
+  if (!editable) {
+    return "";
+  }
+  return `,filesystem=${tomlInlineTable({
+    [editable.dir]: "write",
+    ...Object.fromEntries(editable.except.map((path) => [path, "read"])),
+    [cwd]: "write",
+  })}`;
+}
+
 export function codexArgs(options: StartOptions) {
   const args = options.resumeSessionId
     ? ["exec", "resume", "--json", "--skip-git-repo-check"]
-    : [
-        "exec",
-        "--json",
-        "--cd",
-        options.cwd,
-        "--sandbox",
-        "workspace-write",
-        "--skip-git-repo-check",
-      ];
+    : ["exec", "--json", "--cd", options.cwd, "--skip-git-repo-check"];
+
+  // Headless runs cannot answer network approval prompts.
+  args.push(
+    "--config",
+    "features.network_proxy=true",
+    "--config",
+    `permissions.lemmata={extends=":workspace",network={enabled=true,domains=${githubDomains}}${filesystem(options)}}`,
+    "--config",
+    'default_permissions="lemmata"',
+  );
 
   if (options.model) {
     args.push("--model", options.model.id);

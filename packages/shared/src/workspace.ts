@@ -3,6 +3,7 @@ export type Toolchain = {
   uv: string | null;
   python: string | null;
   lean: string | null;
+  cxx?: string | null;
 };
 
 export type MathlibStatus = {

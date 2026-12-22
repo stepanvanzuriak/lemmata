@@ -1,12 +1,14 @@
-import { render } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
 import type { CanvasNode, NodeKind } from "shared";
 import { CardBody } from "../../../components/canvas/cards/CardBody";
+
+vi.mock("../../../api/figures", () => ({ useFigureUrl: () => "fig.png" }));
 
 const KINDS: NodeKind[] = [
   "goal",
   "hypothesis",
-  "attack",
+  "route",
   "statement",
   "note",
   "memory",
@@ -74,4 +76,25 @@ it("shows a literature card's kept papers and verdict", () => {
   expect(container.textContent).not.toContain("Dismissed paper");
   expect(container.textContent).toContain("Partial results");
   expect(container.textContent).toContain("checked 2026-10-20");
+});
+
+it("shows a python card's figure in place of its code", () => {
+  const card = (figures: object[]) => {
+    const base = node("python");
+    return {
+      ...base,
+      payload: {
+        ...base.payload,
+        title: "Plot",
+        source: "plt.plot(x)",
+        run: { ok: true, badge: "", runAt: "now", output: {}, figures },
+      },
+    } as unknown as CanvasNode;
+  };
+  const { rerender } = render(<CardBody node={card([])} />);
+  expect(screen.queryByText("plt.plot(x)")).not.toBeNull();
+
+  rerender(<CardBody node={card([{ name: "fig-1.png", title: "Curve" }])} />);
+  expect(screen.queryByText("plt.plot(x)")).toBeNull();
+  expect(screen.queryByAltText("Curve")).not.toBeNull();
 });
