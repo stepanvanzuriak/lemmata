@@ -62,12 +62,43 @@ function SidePanel({
 
 const HOME_MEMORY_COUNT = 5;
 
-function MemoryPanel() {
+function NewestMemory() {
   const { data, error, isPending, refetch } = useMemory();
+
+  if (isPending) {
+    return <Loading label="Loading memory..." />;
+  }
+  if (error) {
+    return <ErrorNote error={error} onRetry={() => refetch()} />;
+  }
+  if (data.length === 0) {
+    return (
+      <Empty
+        title="Nothing remembered yet"
+        description="Facts and decisions the agent keeps about your project."
+      />
+    );
+  }
   const newest = data
-    ?.toSorted((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .toSorted((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, HOME_MEMORY_COUNT);
 
+  return (
+    <ul className="m-0 flex list-none flex-col gap-2 p-0">
+      {newest.map((entry) => (
+        <li
+          key={entry.id}
+          className="flex items-start gap-2 rounded-xl border border-lm-line px-3 py-2"
+        >
+          <KindChip kind={entry.kind} />
+          <Markdown className="min-w-0 text-sm">{entry.text}</Markdown>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function MemoryPanel() {
   return (
     <section className="flex flex-col gap-3">
       <div className="flex items-center gap-3">
@@ -78,28 +109,7 @@ function MemoryPanel() {
           View all
         </Link>
       </div>
-      {isPending ? (
-        <Loading label="Loading memory..." />
-      ) : error ? (
-        <ErrorNote error={error} onRetry={() => refetch()} />
-      ) : newest && newest.length > 0 ? (
-        <ul className="m-0 flex list-none flex-col gap-2 p-0">
-          {newest.map((entry) => (
-            <li
-              key={entry.id}
-              className="flex items-start gap-2 rounded-xl border border-lm-line px-3 py-2"
-            >
-              <KindChip kind={entry.kind} />
-              <Markdown className="min-w-0 text-sm">{entry.text}</Markdown>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <Empty
-          title="Nothing remembered yet"
-          description="Facts and decisions the agent keeps about your project."
-        />
-      )}
+      <NewestMemory />
     </section>
   );
 }

@@ -1,6 +1,8 @@
 import { addEdge, addNode, updateNode, type Db } from "core";
 import {
+  citePaperId,
   detectSource,
+  paperIdOf,
   type CanvasDetail,
   type CanvasNode,
   type NodeKind,
@@ -9,6 +11,7 @@ import {
 import type { ArxivClient } from "../arxiv/arxiv.js";
 import { loadPaper, type CachedPaper } from "../arxiv/papers.js";
 import type { GitHubClient } from "../sources/github.js";
+import type { HexagonClient } from "../sources/hexagon.js";
 import {
   loadExternalPaper,
   sourceUrlOf,
@@ -22,6 +25,7 @@ import { isArchived, ToolRefusal, type RunContext } from "./types.js";
 
 export type SourceClients = {
   arxiv: ArxivClient;
+  hexagon: HexagonClient;
   github: GitHubClient;
   web: WebClient;
 };
@@ -37,11 +41,13 @@ const paperOf = (node: CanvasNode) => node.payload as Partial<PaperPayload>;
 
 export const providerOf = (p: Partial<PaperPayload>) => p.provider ?? "arxiv";
 
-/** How a paper is cited: arXiv:<id>, or its link. */
+export const isHexagon = (card: CanvasNode) =>
+  providerOf(paperOf(card)) === "hexagon";
+
 export function citationOf(p: Partial<PaperPayload>) {
-  return providerOf(p) === "arxiv" && p.arxivId
-    ? `arXiv:${p.arxivId}`
-    : (p.url ?? p.sourceUrl ?? "");
+  const id = paperIdOf(p);
+
+  return id ? citePaperId(id) : (p.url ?? p.sourceUrl ?? "");
 }
 
 /** One paper, whatever revision: GitHub files match across commits. */
@@ -50,6 +56,9 @@ function keyOf(p: Partial<PaperPayload>): string | undefined {
 
   if (provider === "arxiv") {
     return p.arxivId && `arxiv:${p.arxivId}`;
+  }
+  if (provider === "hexagon") {
+    return paperIdOf(p);
   }
   if (provider === "github" && p.sourceUrl) {
     const found = detectSource(p.sourceUrl);
@@ -169,7 +178,7 @@ export async function addPaper(
 
   if (!found) {
     throw new ToolRefusal(
-      `"${id}" is neither an arXiv id nor a link. Use an id such as 1107.0327, or a link to a PDF, a LaTeX file or a .tex/.pdf file on GitHub.`,
+      `"${id}" is neither an arXiv or Hexagon id nor a link. Use an id such as 1107.0327 or hexagon:2612.10975, or a link to a PDF, a LaTeX file or a .tex/.pdf file on GitHub.`,
     );
   }
   if (found.type === "repository") {
@@ -199,6 +208,36 @@ export async function addPaper(
       provider: "arxiv",
       title: title?.trim() || paper.title,
       arxivId: paper.id,
+      authors: paper.authors,
+      published: paper.published,
+      abstract: paper.abstract,
+      url: paper.url,
+    };
+
+    return placeCard(db, run, detail, parent, "arxiv", payload, by);
+  }
+
+  if (found.provider === "hexagon") {
+    const existing = existingPaper(detail, found.hexagonId);
+
+    if (existing) {
+      return existing;
+    }
+
+    const parent = parentFor(detail, run, connectFrom);
+    const paper = await clients.hexagon.byId(found.hexagonId);
+
+    if (!paper) {
+      throw new ToolRefusal(`Hexagon has no paper ${found.hexagonId}.`);
+    }
+
+    const text = await clients.hexagon.textOf(paper.id);
+    const payload: PaperPayload = {
+      kind: "arxiv",
+      provider: "hexagon",
+      title: title?.trim() || paper.title,
+      sourceUrl: text.url,
+      format: text.format,
       authors: paper.authors,
       published: paper.published,
       abstract: paper.abstract,

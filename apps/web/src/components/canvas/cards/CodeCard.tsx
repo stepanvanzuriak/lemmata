@@ -9,6 +9,9 @@ export function CodeCard({ node, status }: CardProps) {
   const isPython = node.kind === "python";
   const isLean = node.kind === "lean";
   const figures = p.run?.figures ?? [];
+  const leanLabel = p.module ? "Lean" : "Lean check";
+  const codeLabel = isPython ? "Python" : "C++";
+  const label = isLean ? leanLabel : codeLabel;
 
   return (
     <Card
@@ -22,15 +25,7 @@ export function CodeCard({ node, status }: CardProps) {
         )}
       >
         <div className="flex min-w-0 items-center gap-2">
-          <Header className="whitespace-nowrap">
-            {isPython
-              ? "Python"
-              : !isLean
-                ? "C++"
-                : p.module
-                  ? "Lean"
-                  : "Lean check"}
-          </Header>
+          <Header className="whitespace-nowrap">{label}</Header>
           {Boolean(p.params?.length) && (
             <span
               title="Runs once per parameter set, in parallel"

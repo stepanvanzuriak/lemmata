@@ -1,7 +1,7 @@
 import { MIGRATIONS_FOLDER, openDb } from "core";
 import type { AgentAdapter } from "runner";
 import { createApp, type AppOptions } from "../../app.js";
-import { offlineGithub, offlineWeb } from "./sources.js";
+import { offlineGithub, offlineHexagon, offlineWeb } from "./sources.js";
 import type { ArxivClient } from "../../arxiv/arxiv.js";
 import { TOKEN_HEADER } from "../../security.js";
 
@@ -14,7 +14,7 @@ export async function testApp(
   adapter?: () => AgentAdapter,
   arxiv: ArxivClient = offlineArxiv,
   devMode = false,
-  sources: Partial<Pick<AppOptions, "github" | "web">> = {},
+  sources: Partial<Pick<AppOptions, "github" | "hexagon" | "web">> = {},
 ) {
   return createApp({
     db: await openDb(":memory:", MIGRATIONS_FOLDER),
@@ -33,6 +33,7 @@ export async function testApp(
     staticDir,
     adapter,
     arxiv,
+    hexagon: offlineHexagon,
     github: offlineGithub,
     web: offlineWeb,
     ...sources,

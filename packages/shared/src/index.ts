@@ -1,4 +1,6 @@
 export { parseArxivId } from "./arxiv.js";
+export { formatDuration, readableBadge } from "./duration.js";
+export { citePaperId, paperIdOf, parseHexagonId } from "./hexagon.js";
 export {
   detectSource,
   formatOfPath,

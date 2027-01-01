@@ -1,5 +1,7 @@
 # ![Lemmata](docs/images/lemmata.svg)
 
+[![How this code was written](https://github.com/stepanvanzuriak/lemmata/raw/is-human-report/badge.svg)](https://github.com/stepanvanzuriak/lemmata/actions/workflows/is-human.yml)
+
 **A local research canvas for mathematics.** Work through a conjecture with AI agents, run Python experiments,
 check arguments in Lean and turn the connected cards into a draft paper.
 
@@ -23,7 +25,7 @@ Projects live on your machine. Agent runs use your provider account and may send
 ## Working on a larger problem
 
 - **Map the argument.** Connect hypotheses, proofs, counterexamples and checks. Follow open tasks and review issues in the task and progress panels.
-- **Bring in the literature.** Add an arXiv paper as a card so agents can read its source section by section.
+- **Bring in the literature.** Search arXiv and [Hexagon](https://hexagonmath.org/), and add a paper as a card so agents can read its source section by section. Hexagon papers are not peer reviewed, so agents are told to recheck what they use.
 - **Reuse your checks.** Give a Python, C++ or Lean card a module name to import it from other cards in the project.
 - **Use the libraries you need.** Python cards come with numpy, sympy, matplotlib and manim. List other PyPI packages, such as scipy, on the card and uv installs them for its runs.
 - **Keep track of dead ends.** Agents save findings and unsuccessful approaches in project memory. Pin, edit or add entries before the next run.
@@ -69,7 +71,7 @@ Explore [reproducible research notes](research/README.md) with exact Python expe
 
 ## Development
 
-Requires Node 22 or newer. Yarn 4 is committed in `.yarn/releases`, so any `yarn` on your PATH will use it.
+Requires Node 22.12 or newer. Yarn 4 is committed in `.yarn/releases`, so any `yarn` on your PATH will use it.
 
 ```sh
 yarn install

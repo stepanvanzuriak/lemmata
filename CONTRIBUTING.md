@@ -11,7 +11,7 @@ Thanks for helping. Lemmata is an early project, so small, focused changes are t
 
 ## Set up
 
-Needs Node 22 or newer. Yarn 4 is committed in `.yarn/releases`.
+Needs Node 22.12 or newer. Yarn 4 is committed in `.yarn/releases`.
 
 ```sh
 yarn install

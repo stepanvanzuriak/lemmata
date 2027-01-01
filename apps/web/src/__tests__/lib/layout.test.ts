@@ -44,3 +44,26 @@ it("never overlaps cards of different heights and survives cycles and stray edge
     }
   }
 });
+
+it("keeps every column in the given order, linked or not", async () => {
+  const ids = ["goal", "a", "b", "c", "d", "loose"];
+  const p = await tidyLayout(
+    ids.map((id, i) => box(id, 50 + i * 30)),
+    [
+      { from: "goal", to: "d" },
+      { from: "goal", to: "b" },
+      { from: "goal", to: "a" },
+      { from: "a", to: "c" },
+    ],
+  );
+  const ys = (column: string[]) => column.map((id) => p.get(id)!.y);
+  const sorted = (values: number[]) => values.toSorted((a, b) => a - b);
+
+  for (const column of [
+    ["goal", "loose"],
+    ["a", "b", "d"],
+  ]) {
+    expect(new Set(column.map((id) => p.get(id)!.x)).size).toBe(1);
+    expect(ys(column)).toEqual(sorted(ys(column)));
+  }
+});

@@ -1,5 +1,5 @@
-import { spawn } from "node:child_process";
-import { createInterface } from "node:readline";
+import { VERSION } from "shared/version";
+import { queryCli } from "../../cli-query.js";
 import type { ModelOption } from "../../runner.js";
 
 type ModelPage = {
@@ -7,96 +7,52 @@ type ModelPage = {
   nextCursor?: string | null;
 };
 
+const listRequest = (id: number, cursor?: string) => ({
+  id,
+  method: "model/list",
+  params: {
+    limit: 100,
+    includeHidden: false,
+    ...(cursor ? { cursor } : {}),
+  },
+});
+
 export function listCodexModels({
   command = "codex",
   commandArgs = [],
-  timeoutMs = 10_000,
+  timeoutMs,
 }: {
   command?: string;
   commandArgs?: string[];
   timeoutMs?: number;
 } = {}): Promise<ModelOption[]> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, [...commandArgs, "app-server"], {
-      stdio: ["pipe", "pipe", "pipe"],
-    });
-    const lines = createInterface({ input: child.stdout });
-    const models: ModelOption[] = [];
-    const cursors = new Set<string>();
-    let requestId = 0;
-    let finished = false;
-    let stderr = "";
-    let killTimer: ReturnType<typeof setTimeout> | undefined;
+  const models: ModelOption[] = [];
+  const cursors = new Set<string>();
+  let requestId = 0;
 
-    const finish = (error?: Error) => {
-      if (finished) {
+  return queryCli<ModelOption[]>({
+    name: "Codex model discovery",
+    command,
+    args: [...commandArgs, "app-server"],
+    timeoutMs,
+    request: {
+      id: requestId,
+      method: "initialize",
+      params: {
+        clientInfo: { name: "lemmata", title: "Lemmata", version: VERSION },
+      },
+    },
+    onMessage: (message, send) => {
+      if (message.id !== requestId) {
         return;
       }
-      finished = true;
-      clearTimeout(timer);
-      lines.close();
-      child.stdin.end();
-      child.kill("SIGTERM");
-      if (child.pid && child.exitCode === null && child.signalCode === null) {
-        killTimer = setTimeout(() => child.kill("SIGKILL"), 2000);
-        killTimer.unref();
-      }
+      const error = message.error as { message?: string } | undefined;
       if (error) {
-        reject(error);
-      } else {
-        resolve(models);
-      }
-    };
-    const timer = setTimeout(
-      () => finish(new Error("Timed out discovering Codex models")),
-      timeoutMs,
-    );
-    const send = (message: unknown) => {
-      child.stdin.write(`${JSON.stringify(message)}\n`);
-    };
-    const list = (cursor?: string) => {
-      send({
-        id: ++requestId,
-        method: "model/list",
-        params: {
-          limit: 100,
-          includeHidden: false,
-          ...(cursor ? { cursor } : {}),
-        },
-      });
-    };
-
-    child.on("error", finish);
-    child.stdin.on("error", finish);
-    child.stderr.on("data", (chunk: Buffer) => {
-      stderr = (stderr + chunk.toString()).slice(-2048);
-    });
-    child.on("close", () => {
-      clearTimeout(killTimer);
-      finish(new Error(`Codex model discovery exited early: ${stderr.trim()}`));
-    });
-    lines.on("line", (line) => {
-      if (finished) {
-        return;
-      }
-      let message;
-      try {
-        message = JSON.parse(line);
-      } catch {
-        return;
-      }
-      if (!message || message.id !== requestId) {
-        return;
-      }
-      if (message.error) {
-        finish(
-          new Error(`Codex model discovery failed: ${message.error.message}`),
-        );
-        return;
+        throw new Error(`Codex model discovery failed: ${error.message}`);
       }
       if (requestId === 0) {
         send({ method: "initialized", params: {} });
-        list();
+        send(listRequest(++requestId));
         return;
       }
       const page = message.result as ModelPage | undefined;
@@ -110,31 +66,21 @@ export function listCodexModels({
         ) ||
         (page.nextCursor != null && typeof page.nextCursor !== "string")
       ) {
-        finish(new Error("Invalid Codex model/list response"));
-        return;
+        throw new Error("Invalid Codex model/list response");
       }
       for (const model of page.data) {
         if (!model.hidden) {
           models.push({ id: model.model, label: model.displayName });
         }
       }
-      if (page.nextCursor) {
-        if (cursors.has(page.nextCursor)) {
-          finish(new Error("Codex model/list returned a repeated cursor"));
-          return;
-        }
-        cursors.add(page.nextCursor);
-        list(page.nextCursor);
-      } else {
-        finish();
+      if (!page.nextCursor) {
+        return models;
       }
-    });
-    send({
-      id: requestId,
-      method: "initialize",
-      params: {
-        clientInfo: { name: "lemmata", title: "Lemmata", version: "0.1.0" },
-      },
-    });
+      if (cursors.has(page.nextCursor)) {
+        throw new Error("Codex model/list returned a repeated cursor");
+      }
+      cursors.add(page.nextCursor);
+      send(listRequest(++requestId, page.nextCursor));
+    },
   });
 }

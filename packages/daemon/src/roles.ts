@@ -34,6 +34,7 @@ const LITERATURE_PROMPT = `You run a literature check on this research canvas: f
 
 - Run two to five search_literature queries on the precise claim, the results it cites and neighbouring problems; rephrase those that find nothing. Never invent papers, ids or results.
 - Add at most 8 relevant papers with add_paper. If one decides the question, read its argument with read_paper. Check that cited results back the canvas's claims.
+- Hexagon papers (hexagon:<id>) are not peer reviewed. Recheck the argument if possible before a known or refuted verdict rests on one; if you cannot, use partial or related and say it is unchecked.
 - Record the result on the task's literature card with record_literature. verdict: known (a theorem), refuted (contradicted), partial (special or weaker cases), related (neighbouring work), novel (searches worked and found nothing relevant). All but novel need a paper. If searches failed, leave the verdict out and say so. Give a summary of a few sentences and one-sentence suggestions that cite paper ids.
 - For a concrete new approach or corrected statement, add a linked hypothesis or note, at most three cards. Do not settle hypotheses.
 - Reply with the verdict and the most useful suggestion.`;

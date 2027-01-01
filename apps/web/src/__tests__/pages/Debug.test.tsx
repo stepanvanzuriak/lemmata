@@ -77,13 +77,18 @@ it("selects runs per canvas and loads full event payloads through cursor pages",
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  expect(await screen.findByText("run.start")).toBeTruthy();
+  expect(await screen.findByText("Request")).toBeTruthy();
   const jobs = await screen.findByRole("region", { name: "Running jobs" });
   await waitFor(() =>
     expect(jobs.textContent).toMatch(/Python check.*import numpy.*1:0\d/),
   );
   fireEvent.click(screen.getByRole("button", { name: "Load more events" }));
-  expect(await screen.findByText("agent.tool_result")).toBeTruthy();
+  const result = await screen.findByRole("button", { name: /Result/ });
+  expect(document.querySelector("pre")).toBeNull();
+  fireEvent.click(result);
+  expect(document.querySelector(".language-json .hljs-attr")?.textContent).toBe(
+    '"output"',
+  );
   expect(
     screen.getAllByText(
       (_, element) =>
@@ -91,6 +96,9 @@ it("selects runs per canvas and loads full event payloads through cursor pages",
         Boolean(element.textContent?.includes(long)),
     ),
   ).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "All events" }));
+  expect(screen.getByText("agent.tool_result")).toBeTruthy();
+  expect(screen.getByText("run.start")).toBeTruthy();
   expect(get).toHaveBeenCalledWith("/debug/canvases/c1/attempts/a1/events", {
     params: { after: 1 },
   });

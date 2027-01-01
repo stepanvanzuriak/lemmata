@@ -1,7 +1,3 @@
-import { createRequire } from "node:module";
-
-const pkg = createRequire(import.meta.url)("../../../package.json") as {
-  version: string;
-};
+import pkg from "../../../package.json" with { type: "json" };
 
 export const VERSION = pkg.version;

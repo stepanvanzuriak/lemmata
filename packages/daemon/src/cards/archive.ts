@@ -1,3 +1,4 @@
+import { otherEnd } from "./otherEnd.js";
 import { isoNow, updateNode, type Db } from "core";
 import type { CanvasDetail, CanvasNode } from "shared";
 import { findCard } from "./find.js";
@@ -94,12 +95,7 @@ export async function archiveFailedRouteChecks(
     (check) =>
       !isArchived(check) &&
       !detail.edges.some((e) => {
-        const other =
-          e.fromNode === check.id
-            ? e.toNode
-            : e.toNode === check.id
-              ? e.fromNode
-              : undefined;
+        const other = otherEnd(e, check.id);
         return other !== undefined && other !== route.id && live(other);
       }),
   );

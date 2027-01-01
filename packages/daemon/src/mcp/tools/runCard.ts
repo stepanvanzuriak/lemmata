@@ -1,6 +1,6 @@
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { CallToolResult } from "@modelcontextprotocol/server";
 import {
   MAX_BATCH_PARAMS,
   MAX_TIMEOUT_MINUTES,
@@ -251,7 +251,7 @@ export const registerRunCard: RegisterTool = (
           .describe(`How long to wait; default ${MAX_WAIT_MINUTES}`),
       },
     },
-    ({ id, minutes }, extra) =>
+    ({ id, minutes }, ctx) =>
       guardResult(async () => {
         const { card } = await find(id);
 
@@ -263,7 +263,7 @@ export const registerRunCard: RegisterTool = (
           let timer: NodeJS.Timeout | undefined;
           const waited = new Promise<void>((done) => {
             timer = setTimeout(done, (minutes ?? MAX_WAIT_MINUTES) * 60_000);
-            extra.signal.addEventListener("abort", () => done(), {
+            ctx.mcpReq.signal.addEventListener("abort", () => done(), {
               once: true,
             });
           });

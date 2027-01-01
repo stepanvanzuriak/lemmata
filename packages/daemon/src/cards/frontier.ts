@@ -1,3 +1,4 @@
+import { otherEnd } from "./otherEnd.js";
 import {
   cardStatus,
   isCodeKind,
@@ -131,13 +132,7 @@ export function runsOn(
 
 export function routeProgressAt(detail: CanvasDetail, route: CanvasNode) {
   const linked = new Set(
-    detail.edges.flatMap((e) =>
-      e.fromNode === route.id
-        ? [e.toNode]
-        : e.toNode === route.id
-          ? [e.fromNode]
-          : [],
-    ),
+    detail.edges.flatMap((e) => otherEnd(e, route.id) ?? []),
   );
   const times = detail.nodes
     .filter((n) => linked.has(n.id))

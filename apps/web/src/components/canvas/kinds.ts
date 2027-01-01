@@ -10,6 +10,7 @@ import type {
   Resolved,
   RoutePayload,
 } from "shared";
+import { paperIdOf } from "shared";
 
 export type CardFields = Partial<BasePayload> & {
   label?: string;
@@ -46,6 +47,10 @@ export function paperCitation(node: CanvasNode) {
 
   if (provider === "arxiv") {
     return { label: `arXiv:${p.arxivId ?? ""}`, href: p.url };
+  }
+
+  if (provider === "hexagon") {
+    return { label: paperIdOf(p) ?? "Hexagon", href: p.url };
   }
 
   const href = p.url ?? p.sourceUrl;

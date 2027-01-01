@@ -24,6 +24,7 @@ import { debugRoutes } from "./routes/debug.js";
 import type { AgentAdapter } from "runner";
 import { HttpArxivClient, type ArxivClient } from "./arxiv/arxiv.js";
 import { HttpGitHubClient, type GitHubClient } from "./sources/github.js";
+import { HttpHexagonClient, type HexagonClient } from "./sources/hexagon.js";
 import { HttpWebClient, type WebClient } from "./sources/papers.js";
 
 export type AppOptions = {
@@ -35,6 +36,7 @@ export type AppOptions = {
   staticDir?: string;
   adapter?: () => AgentAdapter;
   arxiv?: ArxivClient;
+  hexagon?: HexagonClient;
   github?: GitHubClient;
   web?: WebClient;
   mathlib?: MathlibSetup;
@@ -48,6 +50,7 @@ export function createApp({
   staticDir,
   adapter,
   arxiv = new HttpArxivClient(),
+  hexagon = new HttpHexagonClient(),
   github = new HttpGitHubClient(),
   web = new HttpWebClient(),
   mathlib = { status: mathlibStatus, install: warmLean },
@@ -62,6 +65,7 @@ export function createApp({
         workspaceDir,
         toolchain,
         arxiv,
+        hexagon,
         github,
         web,
         devMode,
@@ -76,7 +80,14 @@ export function createApp({
     .route("/api/search", searchRoutes(db))
     .route(
       "/api",
-      canvasRoutes(db, { workspaceDir, toolchain, arxiv, github, web }),
+      canvasRoutes(db, {
+        workspaceDir,
+        toolchain,
+        arxiv,
+        hexagon,
+        github,
+        web,
+      }),
     )
     .route("/api", figureRoutes({ db, workspaceDir }))
     .route("/api", preprintRoutes(workspaceDir))
@@ -88,6 +99,7 @@ export function createApp({
         workspaceDir,
         toolchain,
         arxiv,
+        hexagon,
         github,
         web,
         adapter,

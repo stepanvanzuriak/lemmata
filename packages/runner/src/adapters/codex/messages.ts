@@ -4,6 +4,28 @@ type Json = Record<string, unknown>;
 const object = (x: unknown): x is Json =>
   typeof x === "object" && x !== null && !Array.isArray(x);
 
+function mcpOutput({ result, error }: Json): string {
+  const value = result ?? error ?? "";
+
+  if (!object(value)) {
+    return typeof value === "string" ? value : JSON.stringify(value);
+  }
+  if (typeof value.message === "string") {
+    return value.message;
+  }
+  if (Array.isArray(value.content) && value.content.length > 0) {
+    return value.content
+      .map((part) => {
+        if (!object(part)) {
+          return String(part);
+        }
+        return typeof part.text === "string" ? part.text : `[${part.type}]`;
+      })
+      .join("\n");
+  }
+  return JSON.stringify(value.structured_content ?? value);
+}
+
 export function mapCodexLine(value: unknown): RunEvent[] {
   if (!object(value)) {
     return [];
@@ -36,7 +58,7 @@ export function mapCodexLine(value: unknown): RunEvent[] {
           events.push({
             type: "tool_result",
             id: String(item.id ?? ""),
-            output: String(item.result ?? item.error ?? ""),
+            output: mcpOutput(item),
             isError: item.status === "failed" || Boolean(item.error),
           });
         }

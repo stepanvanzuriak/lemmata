@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Panel, useNodes, useReactFlow, useStore } from "@xyflow/react";
+import { Panel, useNodes, useReactFlow, useViewportStore } from "@xyflow/react";
 import type { CardFlowNode } from "./cards/CardNode";
 import { minimapColor } from "./minimap";
 
@@ -14,9 +14,9 @@ interface Props {
 export function LocalMiniMap({ selectedId }: Props) {
   const nodes = useNodes<CardFlowNode>();
   const { setViewport, getZoom } = useReactFlow();
-  const [tx, ty, zoom] = useStore((s) => s.transform);
-  const width = useStore((s) => s.width);
-  const height = useStore((s) => s.height);
+  const [tx, ty, zoom] = useViewportStore((s) => s.transform);
+  const width = useViewportStore((s) => s.width);
+  const height = useViewportStore((s) => s.height);
   const svg = useRef<SVGSVGElement>(null);
 
   const view = {

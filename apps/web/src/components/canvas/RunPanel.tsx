@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { Button, Modal, ToggleButton, ToggleButtonGroup } from "@heroui/react";
-import type {
-  BatchRun,
-  CanvasNode,
-  CardFigure,
-  CardRun,
-  LeanDiagnostic,
+import {
+  formatDuration,
+  readableBadge,
+  type BatchRun,
+  type CanvasNode,
+  type CardFigure,
+  type CardRun,
+  type LeanDiagnostic,
 } from "shared";
 import { useRunNode, useStopNode } from "../../api/canvases";
 import { Figure } from "./Figure";
@@ -40,7 +42,8 @@ function RunFacts({ run }: { run: CardRun }) {
   const { stats, checkpoint, artifacts } = run;
   const facts = [
     stats?.peakMemoryMb !== undefined && `Peak memory ${stats.peakMemoryMb} MB`,
-    stats?.cpuSeconds !== undefined && `CPU ${stats.cpuSeconds} s`,
+    stats?.cpuSeconds !== undefined &&
+      `CPU ${formatDuration(stats.cpuSeconds * 1000)}`,
     checkpoint &&
       (checkpoint.resumed
         ? "Resumed from a checkpoint"
@@ -104,7 +107,7 @@ function BatchTable({ batch }: { batch: BatchRun[] }) {
                   className={`px-2 py-1 align-top whitespace-nowrap ${b.ok ? "text-lm-ok-ink" : "text-lm-danger"}`}
                   title={b.tail}
                 >
-                  {b.badge}
+                  {readableBadge(b.badge)}
                 </td>
               </tr>
             ))}
@@ -249,7 +252,7 @@ export function RunPanel({
               run.ok ? "text-xs text-lm-ok-ink" : "text-xs text-lm-danger"
             }
           >
-            {run.badge}
+            {readableBadge(run.badge)}
           </span>
         )}
       </div>

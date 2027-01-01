@@ -53,7 +53,12 @@ type History = z.infer<typeof historySchema>;
 const json = (v: unknown) => JSON.stringify(v, null, 2) + "\n";
 const hash = (v: string) => createHash("sha256").update(v).digest("hex");
 const sort = <T extends { id: string }>(a: T[]) =>
-  a.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  a.sort((a, b) => {
+    if (a.id === b.id) {
+      return 0;
+    }
+    return a.id < b.id ? -1 : 1;
+  });
 const manifest = "lemmata.json";
 const historyPath = ".lemmata/history.json";
 const canvasPath = (key: string) => "canvases/" + id.parse(key) + ".json";

@@ -123,12 +123,12 @@ it("records task prompts, messages and full MCP calls/results with ordered, canv
       kind: "mcp.request",
       data: expect.objectContaining({
         method: "tools/call",
-        params: {
+        params: expect.objectContaining({
           name: "create_cards",
           arguments: {
             cards: [{ kind: "statement", title: "Lemma", markdown: long }],
           },
-        },
+        }),
       }),
     }),
   );

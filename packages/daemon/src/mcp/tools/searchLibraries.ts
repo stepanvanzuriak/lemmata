@@ -165,6 +165,42 @@ async function runLeanFile(source: string, timeoutMs: number) {
   }
 }
 
+const MULTIPLICATIVE: Record<string, string> = {
+  sum: "prod",
+  add: "mul",
+  zero: "one",
+  neg: "inv",
+  sub: "div",
+  nsmul: "pow",
+};
+
+export const multiplicativeName = (name: string) =>
+  name.replace(
+    /(^|[._])(sum|add|zero|neg|sub|nsmul)(?=$|[._'])/g,
+    (_, before: string, word: string) => before + MULTIPLICATIVE[word],
+  );
+
+const UNRESOLVED = /unknown|does not exist/i;
+
+async function checkDeclaration(name: string) {
+  const check = (module: string) =>
+    runLeanSnippet(
+      `import ${module}\nset_option pp.fieldNotation.generalized false\n#check @${name}\n#print axioms ${name}`,
+      120_000,
+    );
+  const index = await leanIndex(await leanRoots());
+  const exact = index.names.indexOf(name);
+  const id = exact >= 0 ? exact : index.names.indexOf(multiplicativeName(name));
+
+  if (id >= 0) {
+    const output = await check(moduleOf(index, id));
+    if (!UNRESOLVED.test(output)) {
+      return output;
+    }
+  }
+  return check("Mathlib");
+}
+
 export const registerSearchLibraries: RegisterTool = (
   server,
   { toolchain },
@@ -267,10 +303,7 @@ export const registerSearchLibraries: RegisterTool = (
           ).join("\n\n");
         }
         if (mode === "check") {
-          return runLeanSnippet(
-            `import Mathlib\nset_option pp.fieldNotation.generalized false\n#check @${query}\n#print axioms ${query}`,
-            120_000,
-          );
+          return checkDeclaration(query);
         }
         if (mode === "exact" || mode === "apply") {
           return runLeanSnippet(

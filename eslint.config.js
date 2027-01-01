@@ -18,6 +18,7 @@ export default defineConfig([
     extends: [js.configs.recommended, tseslint.configs.recommended],
     rules: {
       "no-void": "error",
+      "no-nested-ternary": "error",
       "@typescript-eslint/no-unused-vars": [
         "error",
         {

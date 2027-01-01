@@ -2,8 +2,8 @@ import { MCP_TEXT_LIMIT } from "../../mcp/instructions.js";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { Client } from "@modelcontextprotocol/client";
+import type { CallToolResult } from "@modelcontextprotocol/client";
 import type { AgentAdapter, RunEvent, StartOptions } from "runner";
 import type { Canvas, Project } from "shared";
 import { expect, it } from "vitest";
@@ -991,4 +991,55 @@ it("updates one markdown section without resending the card", async () => {
     section: { heading: "Progress", content: "y" },
   });
   expect(both.isError).toBe(true);
+});
+
+it.each([
+  ["auto", "2026-07-28"],
+  ["legacy", "2025-11-25"],
+] as const)("serves %s clients over protocol %s", async (mode, version) => {
+  const { app, secret } = await setup();
+  const client = await connectMcp(
+    () => app,
+    { mcpServers: mcpConfigFor(secret, 4317) } as unknown as StartOptions,
+    mode,
+  );
+
+  expect(client.getNegotiatedProtocolVersion()).toBe(version);
+  expect((await client.listTools()).tools.length).toBeGreaterThan(20);
+  expect(textOf(await call(client, "read_canvas", {}))).toContain("Collatz");
+});
+
+it("answers Claude Code's server/discover probe", async () => {
+  const { app, secret } = await setup();
+  const res = await app.request("/mcp", {
+    method: "POST",
+    headers: {
+      host: HOST,
+      authorization: `Bearer ${secret}`,
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      "mcp-protocol-version": "2026-07-28",
+      "mcp-method": "server/discover",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: "server-discover-probe-1",
+      method: "server/discover",
+      params: {
+        _meta: {
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientInfo": {
+            name: "claude-code",
+            version: "2.1.358",
+          },
+          "io.modelcontextprotocol/clientCapabilities": {},
+        },
+      },
+    }),
+  });
+
+  expect(res.status).toBe(200);
+  expect(await res.json()).toMatchObject({
+    result: { supportedVersions: expect.arrayContaining(["2026-07-28"]) },
+  });
 });

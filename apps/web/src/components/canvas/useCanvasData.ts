@@ -1,10 +1,5 @@
 import { useState } from "react";
-import {
-  applyEdgeChanges,
-  applyNodeChanges,
-  type OnEdgesChange,
-  type OnNodesChange,
-} from "@xyflow/react";
+import type { OnEdgesChange, OnNodesChange } from "@xyflow/react";
 import {
   cardStatus,
   type CanvasEdge,
@@ -144,10 +139,10 @@ export function useCanvasData(id: string, showArchived = false) {
   }
 
   const onNodesChange: OnNodesChange<CardFlowNode> = (changes) =>
-    setNodes((current) => applyNodeChanges(changes, current));
+    setNodes((current) => changes.applyTo(current));
 
   const onEdgesChange: OnEdgesChange<CardFlowEdge> = (changes) =>
-    setEdges((current) => applyEdgeChanges(changes, current));
+    setEdges((current) => changes.applyTo(current));
 
   const mergeLive = (liveNodes: CanvasNode[], liveEdges: CanvasEdge[]) =>
     setLive((current) => ({

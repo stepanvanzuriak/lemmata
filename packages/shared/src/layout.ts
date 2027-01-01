@@ -50,6 +50,8 @@ const OPTIONS: LayoutOptions = {
   "elk.layered.crossingMinimization.strategy": "LAYER_SWEEP",
   "elk.layered.nodePlacement.strategy": "BRANDES_KOEPF",
   "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES",
+  "elk.layered.crossingMinimization.forceNodeModelOrder": "true",
+  "elk.separateConnectedComponents": "false",
 };
 
 type Elk = { layout: (graph: ElkNode) => Promise<ElkNode> };

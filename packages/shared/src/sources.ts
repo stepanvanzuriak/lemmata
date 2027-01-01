@@ -1,5 +1,6 @@
 import { parseArxivId } from "./arxiv.js";
 import type { PaperFormat } from "./cards.js";
+import { parseHexagonId } from "./hexagon.js";
 
 export type GithubPath = {
   owner: string;
@@ -10,6 +11,7 @@ export type GithubPath = {
 
 export type DetectedSource =
   | { type: "paper"; provider: "arxiv"; arxivId: string }
+  | { type: "paper"; provider: "hexagon"; hexagonId: string }
   | {
       type: "paper";
       provider: "github";
@@ -33,13 +35,15 @@ export function formatOfPath(path: string): PaperFormat | undefined {
   return undefined;
 }
 
+function addScheme(text: string) {
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) {
+    return text;
+  }
+  return /^[\w-]+(\.[\w-]+)+\//.test(text) ? `https://${text}` : undefined;
+}
+
 function parseUrl(raw: string) {
-  const text = raw.trim();
-  const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(text)
-    ? text
-    : /^[\w-]+(\.[\w-]+)+\//.test(text)
-      ? `https://${text}`
-      : undefined;
+  const withScheme = addScheme(raw.trim());
 
   if (!withScheme) {
     return undefined;
@@ -57,15 +61,17 @@ const segmentsOf = (url: URL) =>
     .filter(Boolean)
     .map((s) => decodeURIComponent(s));
 
-/**
- * Classify a reference given to add_paper, add_repository or the Add dialog:
- * an arXiv id or link, a GitHub repository or file, or any other http(s) URL.
- */
 export function detectSource(raw: string): DetectedSource | undefined {
   const arxivId = parseArxivId(raw);
 
   if (arxivId) {
     return { type: "paper", provider: "arxiv", arxivId };
+  }
+
+  const hexagonId = parseHexagonId(raw);
+
+  if (hexagonId) {
+    return { type: "paper", provider: "hexagon", hexagonId };
   }
 
   const url = parseUrl(raw);

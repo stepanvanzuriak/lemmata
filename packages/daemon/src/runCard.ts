@@ -23,6 +23,7 @@ import {
 } from "core";
 import {
   CODE_KINDS,
+  formatDuration,
   type BatchRun,
   type CardFigure,
   type CardRun,
@@ -260,8 +261,6 @@ const appendLive = (key: string) => (text: string) => {
   }
 };
 
-const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
-
 const passed = (output: RunOutput) =>
   !output.timedOut && !output.stopped && output.exitCode === 0;
 
@@ -276,7 +275,7 @@ function processBadge(output: RunOutput, figures: number) {
     return `Timed out${suffix}`;
   }
   if (output.exitCode === 0) {
-    return `Passed · ${seconds(output.durationMs)}${suffix}`;
+    return `Passed · ${formatDuration(output.durationMs)}${suffix}`;
   }
 
   return `Exit ${output.exitCode}${suffix}`;
@@ -307,7 +306,7 @@ function leanBadge(output: RunOutput, report: LeanReport, found: boolean) {
     return `Exit ${output.exitCode}`;
   }
 
-  return `Checked · ${seconds(output.durationMs)}`;
+  return `Checked · ${formatDuration(output.durationMs)}`;
 }
 
 type Params = Record<string, unknown>;
@@ -412,7 +411,7 @@ function combineBatch(
               : {}),
           }
         : undefined,
-    badge: `${stopped ? "Stopped · " : ""}Batch ${good}/${batch.length} passed · ${seconds(durationMs)}`,
+    badge: `${stopped ? "Stopped · " : ""}Batch ${good}/${batch.length} passed · ${formatDuration(durationMs)}`,
   };
 }
 
@@ -656,6 +655,22 @@ async function runLeanCard(
   };
 }
 
+function cppBuildBadge(output: RunOutput, found: boolean, errors: number) {
+  if (!found) {
+    return "C++ compiler not found";
+  }
+  if (output.stopped) {
+    return "Stopped";
+  }
+  if (output.timedOut) {
+    return "Compile timed out";
+  }
+  if (errors > 0) {
+    return `${errors} compile error${errors > 1 ? "s" : ""}`;
+  }
+  return `Compile exit ${output.exitCode}`;
+}
+
 const CPP_PROFILE_NOTE =
   "C++ cards report peak memory and CPU time; for a per-function profile, build with -pg or run perf on the binary in .lemmata/build/.";
 
@@ -689,15 +704,7 @@ async function runCppCard(
     return {
       ok: false,
       output: build.output,
-      badge: !build.found
-        ? "C++ compiler not found"
-        : build.output.stopped
-          ? "Stopped"
-          : build.output.timedOut
-            ? "Compile timed out"
-            : errors.length
-              ? `${errors.length} compile error${errors.length > 1 ? "s" : ""}`
-              : `Compile exit ${build.output.exitCode}`,
+      badge: cppBuildBadge(build.output, build.found, errors.length),
       runAt: isoNow(),
       diagnostics: build.diagnostics.length
         ? build.diagnostics

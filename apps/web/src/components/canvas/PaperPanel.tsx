@@ -5,6 +5,21 @@ import { ErrorNote } from "../common/State";
 import { Markdown } from "../common/Markdown";
 import { paperCitation, paperOf } from "./kinds";
 
+function sourceOrigin({
+  provider = "arxiv",
+  commit,
+}: ReturnType<typeof paperOf>) {
+  if (provider === "arxiv") {
+    return "the arXiv submission, which can differ from the published version";
+  }
+  if (provider === "hexagon") {
+    return "the Hexagon submission, which is not peer reviewed";
+  }
+  return provider === "github"
+    ? `the file on GitHub at commit ${commit?.slice(0, 7) ?? "?"}`
+    : "the linked file";
+}
+
 export function PaperPanel({
   canvasId,
   node,
@@ -16,13 +31,7 @@ export function PaperPanel({
   const p = paperOf(node);
   const source = p.source;
   const cite = paperCitation(node);
-  const provider = p.provider ?? "arxiv";
-  const origin =
-    provider === "arxiv"
-      ? "the arXiv submission, which can differ from the published version"
-      : provider === "github"
-        ? `the file on GitHub at commit ${p.commit?.slice(0, 7) ?? "?"}`
-        : "the linked file";
+  const origin = sourceOrigin(p);
 
   return (
     <div className="flex flex-col gap-3">

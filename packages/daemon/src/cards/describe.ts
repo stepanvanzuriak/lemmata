@@ -1,6 +1,9 @@
 import {
   answerNotes,
+  citePaperId,
   isHumanRoute,
+  paperIdOf,
+  parseHexagonId,
   cardStatus,
   isCodeKind,
   type CardRun,
@@ -156,7 +159,7 @@ function literatureLines(card: CanvasNode, level: Level): string[] {
   }
   for (const paper of papers) {
     lines.push(
-      `  - arXiv:${paper.id} "${paper.title}" (${paper.authors.slice(0, 3).join(", ")}${paper.authors.length > 3 ? " et al." : ""}, ${paper.published.slice(0, 4)}): ${paper.relevance ?? ""}`,
+      `  - ${citePaperId(paper.id)}${parseHexagonId(paper.id) ? " (not peer reviewed)" : ""} "${paper.title}" (${paper.authors.slice(0, 3).join(", ")}${paper.authors.length > 3 ? " et al." : ""}, ${paper.published.slice(0, 4)}): ${paper.relevance ?? ""}`,
     );
   }
   if (p.suggestions?.length) {
@@ -195,9 +198,12 @@ function sourceCardLines(card: CanvasNode): string[] {
   if (card.kind === "arxiv") {
     const p = card.payload as Partial<PaperPayload>;
     const provider = p.provider ?? "arxiv";
+    const id = paperIdOf(p);
 
     return [
-      `  paper: ${provider === "arxiv" && p.arxivId ? `arXiv:${p.arxivId}` : (p.url ?? p.sourceUrl ?? "")}${provider === "github" && p.commit ? ` @ ${p.commit.slice(0, 12)}` : ""}${p.format === "pdf" ? " (PDF)" : ""}`,
+      `  paper: ${id ? citePaperId(id) : (p.url ?? p.sourceUrl ?? "")}${provider === "github" && p.commit ? ` @ ${p.commit.slice(0, 12)}` : ""}${p.format === "pdf" ? " (PDF)" : ""}`,
+      provider === "hexagon" &&
+        "  not peer reviewed: recheck the steps you rely on",
       p.authors?.length && `  authors: ${p.authors.slice(0, 6).join(", ")}`,
       p.source &&
         `  full text: ${p.source.sections.length} sections, read with read_paper`,
@@ -306,6 +312,133 @@ export function visibleDetail(detail: CanvasDetail): CanvasDetail {
     nodes,
     edges: detail.edges.filter((e) => ids.has(e.fromNode) && ids.has(e.toNode)),
   };
+}
+
+function runBudget(author: Author, since?: string) {
+  if (author.role !== "assistant") {
+    return 24_000;
+  }
+  return since ? 8_000 : 16_000;
+}
+
+function levelsFor(rank: number, card: CanvasNode): Level[] {
+  if (rank === 0) {
+    return ["full", "detail", "title"];
+  }
+  return rank <= 2 && !isResolved(card)
+    ? ["detail", "title"]
+    : ["brief", "title"];
+}
+
+export function describeRunCanvas(
+  full: CanvasDetail,
+  author: Author,
+  focus: string[],
+  request: string,
+  since?: string,
+  budget = runBudget(author, since),
+): string {
+  const detail = visibleDetail(full);
+  const refs = new Set(
+    request.toLowerCase().match(/\b(?:[ah]\d+|[0-9a-z]{26})\b/g),
+  );
+  const targets = new Set(focus);
+  for (const node of detail.nodes) {
+    const label = fieldsOf(node).label;
+    if (
+      refs.has(node.id.toLowerCase()) ||
+      (label && refs.has(label.toLowerCase()))
+    ) {
+      targets.add(node.id);
+    }
+  }
+
+  const neighbours = new Set<string>();
+  const changed = new Set<string>();
+  for (const edge of detail.edges) {
+    if (targets.has(edge.fromNode)) {
+      neighbours.add(edge.toNode);
+    }
+    if (targets.has(edge.toNode)) {
+      neighbours.add(edge.fromNode);
+    }
+    if (since && edge.updatedAt >= since) {
+      changed.add(edge.fromNode);
+      changed.add(edge.toNode);
+    }
+  }
+  const rank = (card: CanvasNode) => {
+    if (targets.has(card.id)) {
+      return 0;
+    }
+    if (card.kind === "goal") {
+      return 1;
+    }
+    if (since && (card.updatedAt >= since || changed.has(card.id))) {
+      return 2;
+    }
+    if (neighbours.has(card.id)) {
+      return 3;
+    }
+    return 4;
+  };
+  const ordered = detail.nodes
+    .filter((card) => !since || rank(card) < 4)
+    .sort(
+      (a, b) => rank(a) - rank(b) || b.updatedAt.localeCompare(a.updatedAt),
+    );
+  const header = [
+    `Canvas "${full.canvas.title}": ${detail.nodes.length} cards, ${detail.edges.length} links. ${full.nodes.length - detail.nodes.length} archived.`,
+    since
+      ? "Partial snapshot of focus and recent changes. Omissions do not imply deletion."
+      : "Partial snapshot.",
+    "Use search_cards for other cards, get_card for full content and links, or read_canvas for an overview.",
+    "",
+    "Cards:",
+  ].join("\n");
+  const sections = [header];
+  const linksHeader = "\nLinks:";
+  let remaining = budget - header.length - linksHeader.length - 1;
+  if (remaining < 0) {
+    return header.slice(0, Math.max(0, budget));
+  }
+  const linkReserve = detail.edges.length ? Math.floor(remaining / 5) : 0;
+  const included = new Set<string>();
+  for (const card of ordered) {
+    const level = rank(card);
+    for (const format of levelsFor(level, card)) {
+      const text = describeCard(card, detail, author, format);
+      if (text.length + 1 > remaining - linkReserve) {
+        continue;
+      }
+      sections.push(text);
+      included.add(card.id);
+      remaining -= text.length + 1;
+      break;
+    }
+  }
+  sections.push(linksHeader);
+  const priority = (id: string) => {
+    if (targets.has(id)) {
+      return 0;
+    }
+    return changed.has(id) ? 1 : 2;
+  };
+  const edges = detail.edges
+    .filter((e) => included.has(e.fromNode) && included.has(e.toNode))
+    .sort(
+      (a, b) =>
+        Math.min(priority(a.fromNode), priority(a.toNode)) -
+        Math.min(priority(b.fromNode), priority(b.toNode)),
+    );
+  for (const link of describeLinks({ ...detail, edges })) {
+    if (link.length + 1 > remaining) {
+      continue;
+    }
+    sections.push(link);
+    remaining -= link.length + 1;
+  }
+  return sections.join("\n");
 }
 
 export function describeCanvas(

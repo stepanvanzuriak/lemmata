@@ -12,6 +12,7 @@ import {
   Background,
   BackgroundVariant,
   Controls,
+  NodeChangeset,
   Panel,
   ReactFlow,
   ReactFlowProvider,
@@ -36,7 +37,10 @@ import { AddPaperDialog } from "../components/canvas/AddPaperDialog";
 import { CardViewer } from "../components/canvas/CardViewer";
 import { LocalMiniMap } from "../components/canvas/LocalMiniMap";
 import { collapseCards } from "../components/canvas/collapse";
-import { CardNode } from "../components/canvas/cards/CardNode";
+import {
+  CardNode,
+  type CardFlowNode,
+} from "../components/canvas/cards/CardNode";
 import { KindEdge } from "../components/canvas/KindEdge";
 import { EDGE_KINDS, EDGE_LABELS } from "../components/canvas/edges";
 import {
@@ -320,8 +324,13 @@ function CanvasEditor({ canvasId }: { canvasId: string }) {
   };
 
   const tidy = async () => {
+    const oldestFirst = shownNodes.toSorted(
+      (a, b) =>
+        a.data.node.createdAt.localeCompare(b.data.node.createdAt) ||
+        a.id.localeCompare(b.id),
+    );
     const positions = await tidyLayout(
-      shownNodes.map(({ id, measured, width, height, data }) => ({
+      oldestFirst.map(({ id, measured, width, height, data }) => ({
         id,
         width: measured?.width ?? width ?? cardSize(data.node).width,
         height: measured?.height ?? height ?? cardSize(data.node).height,
@@ -330,11 +339,13 @@ function CanvasEditor({ canvasId }: { canvasId: string }) {
     );
 
     onNodesChange(
-      [...positions].map(([id, position]) => ({
-        type: "position" as const,
-        id,
-        position,
-      })),
+      new NodeChangeset<CardFlowNode>(
+        [...positions].map(([id, position]) => ({
+          type: "position" as const,
+          id,
+          position,
+        })),
+      ),
     );
     savePositions.mutate(
       shownNodes.map(({ id, measured, width, height, data }) => ({
@@ -411,7 +422,7 @@ function CanvasEditor({ canvasId }: { canvasId: string }) {
             }
           }}
           deleteKeyCode={["Backspace", "Delete"]}
-          colorMode={resolved}
+          forceColorMode={resolved}
           fitView
           fitViewOptions={{ maxZoom: 1 }}
           proOptions={{ hideAttribution: true }}

@@ -27,16 +27,16 @@ export async function enabledModels(
   return models.flat();
 }
 
+const enabledProvider = (settings: Settings) =>
+  settings.providers[settings.agent]
+    ? settings.agent
+    : PROVIDERS.find((provider) => settings.providers[provider]);
+
 export function resolveModel(settings: Settings, model: string | null) {
   const separator = model?.indexOf(":") ?? -1;
   const explicit = separator >= 0 ? model!.slice(0, separator) : null;
   const provider =
-    explicit ??
-    (model
-      ? settings.agent
-      : settings.providers[settings.agent]
-        ? settings.agent
-        : PROVIDERS.find((provider) => settings.providers[provider]));
+    explicit ?? (model ? settings.agent : enabledProvider(settings));
 
   if (
     !PROVIDERS.some((name) => name === provider) ||

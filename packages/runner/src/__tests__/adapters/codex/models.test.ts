@@ -36,7 +36,7 @@ it.each([
 );
 
 it("times out an unresponsive CLI", async () => {
-  await expect(discover("hang", 100)).rejects.toThrow("Timed out");
+  await expect(discover("hang", 100)).rejects.toThrow("timed out");
 });
 
 it("reports a missing CLI", async () => {

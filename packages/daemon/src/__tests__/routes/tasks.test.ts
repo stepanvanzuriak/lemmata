@@ -167,7 +167,7 @@ it("runs a literature check into a linked literature card, and reuses it", async
   expect(results[0]).toContain(
     'arXiv:1208.0053 "On sets defining few ordinary lines"',
   );
-  expect(results[2]).toContain("arXiv has no paper 9999.99999");
+  expect(results[2]).toContain("No paper found for 9999.99999");
   expect(payload).toMatchObject({
     title: "Literature: H1",
     target: h1.id,

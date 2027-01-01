@@ -1,6 +1,6 @@
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { Client } from "@modelcontextprotocol/client";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import type { CallToolResult } from "@modelcontextprotocol/client";
 import type { AgentAdapter, RunEvent, StartOptions } from "runner";
 import type { ChatEvent } from "shared";
 import { HOST, type testApp } from "./app.js";
@@ -15,9 +15,16 @@ export const appFetch =
     return app().request(String(url), { ...init, headers });
   };
 
-export async function connectMcp(app: () => App, options: StartOptions) {
+export async function connectMcp(
+  app: () => App,
+  options: StartOptions,
+  mode: "legacy" | "auto" = "auto",
+) {
   const { url, headers } = options.mcpServers!.lemmata!;
-  const client = new Client({ name: "test-agent", version: "0" });
+  const client = new Client(
+    { name: "test-agent", version: "0" },
+    { versionNegotiation: { mode } },
+  );
 
   await client.connect(
     new StreamableHTTPClientTransport(new URL(url), {

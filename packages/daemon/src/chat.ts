@@ -45,7 +45,7 @@ import {
   REPO_ROOT,
   WRITING_TOOLS,
 } from "./devRun.js";
-import { describeCanvas } from "./cards/describe.js";
+import { describeRunCanvas } from "./cards/describe.js";
 import { findCard } from "./cards/find.js";
 import { frontierContext, stalledProverRuns } from "./cards/frontier.js";
 import { loadDetail } from "./cards/load.js";
@@ -241,11 +241,11 @@ export async function startChat(
     "continueAttemptId" in request
       ? await continuationOf(deps, canvasId, request.continueAttemptId)
       : null;
-  const followUp = continued
-    ? "automatic" in request && request.automatic
-      ? ("Resumed" as const)
-      : ("Continue" as const)
-    : undefined;
+  const automatic = "automatic" in request && request.automatic;
+  const continueLabel = automatic
+    ? ("Resumed" as const)
+    : ("Continue" as const);
+  const followUp = continued ? continueLabel : undefined;
   const text = "text" in request ? request.text : continued!.request.text;
   const command = parseCommand(text);
   const task = command ? null : parseTask(text);
@@ -343,20 +343,16 @@ export async function startChat(
   const settings = agent ?? assistant;
   // A session belongs to the provider and model that started it.
   const requested = "text" in request ? (request.model ?? null) : null;
-  const selectedModel = continued
-    ? continued.attempt.model
-    : settings
-      ? settings.model
-      : requested;
+  const configuredModel = settings ? settings.model : requested;
+  const selectedModel = continued ? continued.attempt.model : configuredModel;
   const selection = deps.adapter
     ? null
     : resolveModel(await readSettings(deps.workspaceDir), selectedModel);
   const adapter = deps.adapter?.() ?? createAdapter(selection!.provider);
-  const modelId = selection
-    ? selection.id
-    : continued
-      ? selectedModel?.slice(selectedModel.indexOf(":") + 1) || null
-      : selectedModel;
+  const adapterModel = continued
+    ? selectedModel?.slice(selectedModel.indexOf(":") + 1) || null
+    : selectedModel;
+  const modelId = selection ? selection.id : adapterModel;
 
   const runKey = agent?.id ?? task?.role ?? "assistant";
   const runs = active.get(canvasId) ?? new Map<string, ActiveRun>();
@@ -488,18 +484,32 @@ export async function startChat(
         humanRoutes: role === "assistant" || command?.plan === "human",
       };
 
-      let resumeSessionId = continued
-        ? (continued.attempt.sessionId ?? undefined)
-        : task || FRESH_ROLES.has(role)
-          ? undefined
-          : ((await lastSessionId(
-              db,
-              canvasId,
-              agent?.id ?? null,
-              target?.id ?? null,
-              adapter.name,
-              adapter.name === "claude" ? CLAUDE_RESUME_WINDOW_MS : undefined,
-            )) ?? undefined);
+      const sessionToResume = async () => {
+        if (continued) {
+          return continued.attempt.sessionId;
+        }
+        if (task || FRESH_ROLES.has(role)) {
+          return null;
+        }
+        return lastSessionId(
+          db,
+          canvasId,
+          agent?.id ?? null,
+          target?.id ?? null,
+          adapter.name,
+          adapter.name === "claude" ? CLAUDE_RESUME_WINDOW_MS : undefined,
+        );
+      };
+      let resumeSessionId = (await sessionToResume()) ?? undefined;
+      const since = resumeSessionId
+        ? (
+            await db.query.attempt.findFirst({
+              columns: { startedAt: true },
+              where: { canvasId, sessionId: resumeSessionId, status: "done" },
+              orderBy: { startedAt: "desc" },
+            })
+          )?.startedAt
+        : undefined;
       const promptFor = () => {
         if (command && target) {
           return expandCommand(command, target, detail, project.familiarity);
@@ -511,12 +521,15 @@ export async function startChat(
       };
       const prompt = promptFor();
       const developing = task?.role === "dev";
-      const firstPrompt = () =>
-        resumeSessionId && developing
-          ? continuePrompt(STOPPED[continued!.attempt.status]!, prompt)
-          : resumeSessionId
-            ? `${staleNotice(describeCanvas(detail, author, focus))}\n\n${continued ? continuePrompt(STOPPED[continued.attempt.status]!, prompt) : prompt}`
-            : prompt;
+      const firstPrompt = () => {
+        if (!resumeSessionId) {
+          return prompt;
+        }
+        if (developing) {
+          return continuePrompt(STOPPED[continued!.attempt.status]!, prompt);
+        }
+        return `${staleNotice(describeRunCanvas(detail, author, focus, text, since))}\n\n${continued ? continuePrompt(STOPPED[continued.attempt.status]!, prompt) : prompt}`;
+      };
       let memoryReported = 0;
       let resumed = Boolean(continued && resumeSessionId);
       secret = registerRun(runContext);
@@ -527,6 +540,10 @@ export async function startChat(
       const editsApp = Boolean(
         deps.devMode && APP_EDITING_ROLES.has(role) && !command?.plan,
       );
+      const turnLimit =
+        editsApp && role === "assistant"
+          ? DEV_MAX_TURNS
+          : (ROLE_MAX_TURNS[role] ?? MAX_TURNS);
       let mayHaveEdited = developing;
       const filesBefore =
         developing || editsApp ? await dirtyFiles().catch(() => null) : null;
@@ -563,7 +580,7 @@ export async function startChat(
               editsApp ? appSourceInstructions(REPO_ROOT) : null,
               resumeSessionId
                 ? null
-                : `Canvas at the start of this run:\n${describeCanvas(await loadDetail(db, canvasId), author, focus)}`,
+                : `Canvas at the start of this run:\n${describeRunCanvas(await loadDetail(db, canvasId), author, focus, text)}`,
             ]
               .filter(Boolean)
               .join("\n\n");
@@ -609,11 +626,7 @@ export async function startChat(
                 ? { provider: adapter.name, id: modelId }
                 : undefined,
               systemPromptAddendum,
-              maxTurns: uncapped
-                ? undefined
-                : editsApp && role === "assistant"
-                  ? DEV_MAX_TURNS
-                  : (ROLE_MAX_TURNS[role] ?? MAX_TURNS),
+              maxTurns: uncapped ? undefined : turnLimit,
               mcpServers,
               ...((developing || editsApp) && {
                 tools: DEV_TOOLS,

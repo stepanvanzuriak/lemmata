@@ -1,5 +1,6 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
+import type { McpServer } from "@modelcontextprotocol/server";
+import type { ToolAnnotations } from "@modelcontextprotocol/server";
+import { z } from "zod";
 
 type ToolMeta = { title: string; annotations: ToolAnnotations };
 
@@ -36,7 +37,7 @@ export const TOOL_META: Record<string, ToolMeta> = {
   get_module_declaration: read("Read module declaration"),
   search_lean: read("Search Lean and Mathlib"),
   search_python: read("Search Python libraries"),
-  search_literature: read("Search arXiv", true),
+  search_literature: read("Search arXiv and Hexagon", true),
   read_paper: read("Read paper", true),
   read_repository: read("Read repository", true),
   search_repository: read("Search repository", true),
@@ -128,7 +129,15 @@ export function withToolMeta(
         if (hidden.has(name)) {
           return undefined;
         }
-        return register(name, { ...config, ...meta }, callback);
+        return register(
+          name,
+          {
+            ...config,
+            ...meta,
+            inputSchema: z.object(config.inputSchema as z.ZodRawShape),
+          },
+          callback,
+        );
       };
     },
   });

@@ -217,7 +217,7 @@ export type Paper = {
   dismissed?: boolean;
 };
 
-export const PAPER_PROVIDERS = ["arxiv", "github", "web"] as const;
+export const PAPER_PROVIDERS = ["arxiv", "hexagon", "github", "web"] as const;
 
 export type PaperProvider = (typeof PAPER_PROVIDERS)[number];
 

@@ -95,10 +95,11 @@ export function artifactStatus(
   const verified =
     manifest.verified?.hash === manifest.hash &&
     card(manifest.verified.by) !== null;
+  const freshState = verified ? "verified" : "unverified";
 
   return {
     ...manifest,
-    state: reasons.length > 0 ? "stale" : verified ? "verified" : "unverified",
+    state: reasons.length > 0 ? "stale" : freshState,
     reasons,
   };
 }

@@ -14,6 +14,22 @@ import { ErrorNote } from "../common/State";
 
 const FORM_ID = "add-paper";
 
+function describeSource(found: NonNullable<ReturnType<typeof detectSource>>) {
+  if (found.type === "repository") {
+    return `GitHub repository ${found.owner}/${found.repo}, pinned to ${found.ref ?? "its default branch"}'s current commit. Its code is indexed for agents to read, never run.`;
+  }
+  if (found.provider === "arxiv") {
+    return `arXiv paper ${found.arxivId}`;
+  }
+  if (found.provider === "hexagon") {
+    return `Hexagon paper ${found.hexagonId}, not peer reviewed`;
+  }
+  if (found.provider === "github") {
+    return `${found.format === "pdf" ? "PDF" : "LaTeX"} file on GitHub, pinned to its current commit`;
+  }
+  return `Paper from ${new URL(found.url).hostname}; the link must be the PDF or LaTeX file itself`;
+}
+
 function PaperForm({
   canvasId,
   connectFrom,
@@ -79,13 +95,7 @@ function PaperForm({
           </TextField>
           {found && (
             <span className="text-xs text-lm-muted">
-              {found.type === "repository"
-                ? `GitHub repository ${found.owner}/${found.repo}, pinned to ${found.ref ?? "its default branch"}'s current commit. Its code is indexed for agents to read, never run.`
-                : found.provider === "arxiv"
-                  ? `arXiv paper ${found.arxivId}`
-                  : found.provider === "github"
-                    ? `${found.format === "pdf" ? "PDF" : "LaTeX"} file on GitHub, pinned to its current commit`
-                    : `Paper from ${new URL(found.url).hostname}; the link must be the PDF or LaTeX file itself`}
+              {describeSource(found)}
             </span>
           )}
           {add.isError && <ErrorNote error={add.error} />}

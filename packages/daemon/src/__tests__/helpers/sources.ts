@@ -1,6 +1,7 @@
 import type { ArxivClient } from "../../arxiv/arxiv.js";
 import type { SourceClients } from "../../cards/paper.js";
 import type { GitHubClient } from "../../sources/github.js";
+import type { HexagonClient } from "../../sources/hexagon.js";
 import { SourceError } from "../../sources/http.js";
 import type { WebClient } from "../../sources/papers.js";
 
@@ -16,11 +17,18 @@ export const offlineGithub: GitHubClient = {
 
 export const offlineWeb: WebClient = { get: offline };
 
+export const offlineHexagon: HexagonClient = {
+  search: offline,
+  byId: offline,
+  textOf: offline,
+};
+
 export const sourcesWith = (
   arxiv: ArxivClient,
   more: Partial<Omit<SourceClients, "arxiv">> = {},
 ): SourceClients => ({
   arxiv,
+  hexagon: offlineHexagon,
   github: offlineGithub,
   web: offlineWeb,
   ...more,

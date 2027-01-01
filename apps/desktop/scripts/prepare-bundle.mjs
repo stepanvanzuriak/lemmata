@@ -111,4 +111,6 @@ const node = join(
 copyFileSync(process.execPath, node);
 chmodSync(node, 0o755);
 
+run(node, [join(daemon, "dist/daemon.mjs"), "--help"]);
+
 console.log(`Bundle ready for ${hostTuple}.`);

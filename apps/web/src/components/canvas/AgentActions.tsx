@@ -23,6 +23,10 @@ import { fieldsOf } from "./kinds";
 const actionClass = "h-8 min-w-0 gap-1.5 rounded-3xl px-3 text-sm";
 const iconProps = { width: 14, height: 14, "aria-hidden": true } as const;
 
+const PROVER_LABELS: Partial<Record<CanvasNode["kind"], string>> = {
+  goal: "Split",
+  route: "Route",
+};
 const AGENT_KINDS = new Set<CanvasNode["kind"]>([
   "hypothesis",
   "route",
@@ -171,12 +175,8 @@ export function AgentActions({
   if (!send && !ready) {
     return null;
   }
-  const settledStatus =
-    node.kind === "goal"
-      ? ready === "supported"
-        ? "proved"
-        : "disproved"
-      : ready;
+  const goalStatus = ready === "supported" ? "proved" : "disproved";
+  const settledStatus = node.kind === "goal" ? goalStatus : ready;
 
   return (
     <div
@@ -226,11 +226,7 @@ export function AgentActions({
             onPress={() => send(`/prover ${ref}`)}
           >
             <ProverIcon {...iconProps} />
-            {node.kind === "goal"
-              ? "Split"
-              : node.kind === "route"
-                ? "Route"
-                : "Prove"}
+            {PROVER_LABELS[node.kind] ?? "Prove"}
           </Button>
           {node.kind === "hypothesis" && !ready && (
             <Button

@@ -14,6 +14,7 @@ import type {
   AgentAdapter,
   StartOptions,
   RunHandle,
+  Usage,
 } from "./runner.js";
 
 /** Abort reason for runs cut off by a shutdown rather than by the user. */
@@ -41,6 +42,60 @@ const STATUS: Record<DoneReason, Exclude<AttemptStatus, "running">> = {
   turns: "stopped_turns",
   error: "error",
 };
+
+async function previousCodexUsage(
+  db: Db,
+  projectId: string,
+  sessionId: string,
+): Promise<Usage | undefined> {
+  const previous = await db.query.attempt.findFirst({
+    where: {
+      projectId,
+      sessionId,
+      model: { like: "codex:%" },
+      OR: [
+        { inputTokens: { gt: 0 } },
+        { outputTokens: { gt: 0 } },
+        { cacheReadTokens: { gt: 0 } },
+        { cacheWriteTokens: { gt: 0 } },
+      ],
+    },
+    orderBy: { startedAt: "desc", id: "desc" },
+  });
+  if (!previous) {
+    return;
+  }
+  const event = await db.query.attemptEvent.findFirst({
+    where: { attemptId: previous.id, kind: "agent.usage" },
+    orderBy: { id: "desc" },
+  });
+  return (
+    (event && JSON.parse(event.data).sessionTotal) ?? {
+      input: previous.inputTokens,
+      output: previous.outputTokens,
+      cacheRead: previous.cacheReadTokens,
+      cacheWrite: previous.cacheWriteTokens,
+    }
+  );
+}
+
+function incrementalUsage(total: Usage, prior?: Usage): Usage {
+  if (
+    !prior ||
+    total.input < prior.input ||
+    total.output < prior.output ||
+    total.cacheRead < prior.cacheRead ||
+    total.cacheWrite < prior.cacheWrite
+  ) {
+    return total;
+  }
+  return {
+    input: total.input - prior.input,
+    output: total.output - prior.output,
+    cacheRead: total.cacheRead - prior.cacheRead,
+    cacheWrite: total.cacheWrite - prior.cacheWrite,
+  };
+}
 
 export async function runAttempt(
   {
@@ -105,7 +160,9 @@ export async function runAttempt(
     if (signal?.aborted) {
       abort();
     }
-    for await (const event of handle.events) {
+    let sessionId = options.resumeSessionId;
+    for await (const raw of handle.events) {
+      let event = raw;
       if (event.type === "done") {
         reason = overBudget ? "budget" : event.reason;
         if (reason === "aborted" && signal?.reason === INTERRUPTED) {
@@ -115,9 +172,29 @@ export async function runAttempt(
         break;
       }
 
-      await emit(event);
+      if (
+        event.type === "usage" &&
+        event.final &&
+        adapter.name === "codex" &&
+        sessionId
+      ) {
+        const sessionTotal = event.usage;
+        const prior =
+          sessionId === options.resumeSessionId
+            ? await previousCodexUsage(db, projectId, sessionId)
+            : undefined;
+        event = { ...event, usage: incrementalUsage(sessionTotal, prior) };
+        await addAttemptEvent(db, row.id, "agent.usage", {
+          ...event,
+          sessionTotal,
+        });
+        await onEvent(event);
+      } else {
+        await emit(event);
+      }
 
       if (event.type === "session") {
+        sessionId = event.sessionId;
         await setAttemptSession(db, row.id, event.sessionId);
       }
       if (event.type === "usage") {

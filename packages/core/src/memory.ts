@@ -45,7 +45,10 @@ export function listMemory(
   { projectId, kind }: { projectId?: string; kind?: MemoryKind } = {},
 ): Promise<MemoryEntry[]> {
   return db.query.memoryEntry.findMany({
-    where: { projectId, kind },
+    where: {
+      ...(projectId && { projectId }),
+      ...(kind && { kind }),
+    },
     orderBy: { createdAt: "asc", id: "asc" },
   });
 }

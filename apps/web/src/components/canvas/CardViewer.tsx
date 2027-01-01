@@ -11,7 +11,7 @@ import {
   TextField,
 } from "@heroui/react";
 import { Archive, Check, ChevronDown, Copy, TrashBin } from "@gravity-ui/icons";
-import { BRANCHABLE_KINDS, isCodeKind } from "shared";
+import { BRANCHABLE_KINDS, isCodeKind, paperIdOf } from "shared";
 import type { CanvasNode, UpdateNodeRequest } from "shared";
 import {
   useArchiveNode,
@@ -354,7 +354,7 @@ function CardDetails({ canvasId, node, onClose }: CardViewerProps) {
   const onCanvas = new Set(
     (canvas.data?.nodes ?? [])
       .filter((n) => n.kind === "arxiv" && !isArchived(n))
-      .map((n) => paperOf(n).arxivId ?? ""),
+      .map((n) => paperIdOf(paperOf(n)) ?? ""),
   );
   const p = fieldsOf(node);
   const statuses = STATUSES[node.kind];

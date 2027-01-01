@@ -152,17 +152,28 @@ function taskFor(command: Command, target: CanvasNode, detail?: CanvasDetail) {
   return `Work on ${describeTarget(target)}: prove or refute it, with checks on the canvas.`;
 }
 
+function commandTask(
+  command: Command,
+  target: CanvasNode,
+  detail: CanvasDetail | undefined,
+  familiarity: Familiarity,
+) {
+  if (command.plan) {
+    return planTask(command.plan, target, familiarity);
+  }
+  if (detail && isBatch(command)) {
+    return batchTask(command, detail);
+  }
+  return taskFor(command, target, detail);
+}
+
 export function expandCommand(
   command: Command,
   target: CanvasNode,
   detail?: CanvasDetail,
   familiarity: Familiarity = "some",
 ): string {
-  const task = command.plan
-    ? planTask(command.plan, target, familiarity)
-    : detail && isBatch(command)
-      ? batchTask(command, detail)
-      : taskFor(command, target, detail);
+  const task = commandTask(command, target, detail, familiarity);
 
   if (!command.instructions) {
     return task;

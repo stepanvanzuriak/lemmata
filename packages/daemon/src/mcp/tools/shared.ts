@@ -1,5 +1,5 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { McpServer } from "@modelcontextprotocol/server";
+import type { CallToolResult } from "@modelcontextprotocol/server";
 import { EDGE_KINDS, isPackage, MAX_PACKAGES, type Db } from "core";
 import type { EdgeKind, Toolchain } from "shared";
 import { z } from "zod";
@@ -8,6 +8,7 @@ import { findCard } from "../../cards/find.js";
 import { loadDetail } from "../../cards/load.js";
 import { ToolRefusal, type RunContext } from "../../cards/types.js";
 import type { GitHubClient } from "../../sources/github.js";
+import type { HexagonClient } from "../../sources/hexagon.js";
 import type { WebClient } from "../../sources/papers.js";
 import { BASE_PACKAGES } from "../../toolchain.js";
 
@@ -17,6 +18,7 @@ export type ToolDeps = {
   workspaceDir: string;
   toolchain: Promise<Toolchain>;
   arxiv: ArxivClient;
+  hexagon: HexagonClient;
   github: GitHubClient;
   web: WebClient;
 };

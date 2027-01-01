@@ -29,6 +29,7 @@ import {
 } from "core";
 import type { CanvasDetail, CanvasNode, NodeKind, Toolchain } from "shared";
 import { ArxivError, type ArxivClient } from "../arxiv/arxiv.js";
+import type { HexagonClient } from "../sources/hexagon.js";
 import { fetchPaperSource, addPaper } from "../cards/paper.js";
 import { addRepository, repinRepository } from "../cards/repository.js";
 import type { GitHubClient } from "../sources/github.js";
@@ -136,12 +137,14 @@ export function canvasRoutes(
     workspaceDir,
     toolchain,
     arxiv,
+    hexagon,
     github,
     web,
   }: {
     workspaceDir: string;
     toolchain: Promise<Toolchain>;
     arxiv: ArxivClient;
+    hexagon: HexagonClient;
     github: GitHubClient;
     web: WebClient;
   },
@@ -244,7 +247,7 @@ export function canvasRoutes(
         try {
           const node = await addPaper(
             db,
-            { arxiv, github, web },
+            { arxiv, hexagon, github, web },
             workspaceDir,
             byUser(canvasId),
             { id: (id ?? arxivId)!, title, connectFrom, by: "user" },
@@ -525,7 +528,7 @@ export function canvasRoutes(
 
         const { card } = await fetchPaperSource(
           db,
-          { arxiv, github, web },
+          { arxiv, hexagon, github, web },
           workspaceDir,
           byUser(node.canvasId),
           node.id,

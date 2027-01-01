@@ -33,11 +33,11 @@ const DESCRIPTIONS: Record<RunnableKind, string> = {
     "compile errors or stdout, stderr, peak memory and CPU time",
     10,
   ),
-  lean: draft(
+  lean: `${draft(
     "Compile Lean 4",
     "diagnostics, sorry and the axioms of the first theorem",
     20,
-  ),
+  )} Import only the modules you need: \`import Mathlib\` is slow to load.`,
 };
 
 const ADD_WHEN = ["passed", "failed", "always"] as const;
@@ -130,7 +130,7 @@ const registerCheck =
           addCard: addCardSchema(kind),
         },
       },
-      ({ source, modules, packages, addCard }, extra) =>
+      ({ source, modules, packages, addCard }, ctx) =>
         guardResult(async () => {
           const key = `check-${randomUUID()}`;
           const root = await projectDir(db, run.canvasId, workspaceDir);
@@ -211,7 +211,12 @@ const registerCheck =
                 packages,
                 drafts: modules,
               },
-              { workspaceDir, toolchain, isolated: true, signal: extra.signal },
+              {
+                workspaceDir,
+                toolchain,
+                isolated: true,
+                signal: ctx.mcpReq.signal,
+              },
             );
             const outcome = result.ok ? "passed" : "failed";
 
@@ -220,9 +225,9 @@ const registerCheck =
                 "Scratch check: not saved to any card.",
               ]);
             }
-            if (extra.signal.aborted || !wanted(addCard.when, result.ok)) {
+            if (ctx.mcpReq.signal.aborted || !wanted(addCard.when, result.ok)) {
               return await runResult(result, scratch, [
-                `The run ${extra.signal.aborted ? "was stopped" : outcome}, so no card was added (when: ${addCard.when}).`,
+                `The run ${ctx.mcpReq.signal.aborted ? "was stopped" : outcome}, so no card was added (when: ${addCard.when}).`,
               ]);
             }
 
