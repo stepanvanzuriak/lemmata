@@ -9,6 +9,8 @@ the project uses [semantic versioning](https://semver.org/).
 
 ### Added
 
+- **Seventy periods, one search** explores the Hénon map with an interactive period slider, light and dark plots,
+  the manuscript and a [reproducible numerical example](https://github.com/stepanvanzuriak/lemmata/tree/v0.4.0/research/henon-70).
 - **AI route** and **Human route** buttons on a hypothesis (`/route`, `/human-route`) replace **Plan route**. Each adds one
   route. An AI route is a short outline for agents. A human route is work for you, to learn something: attach a note with
   your answer and submit it, and the Referee accepts it or says what is missing. Agents never add human routes on their
