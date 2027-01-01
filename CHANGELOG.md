@@ -5,6 +5,8 @@ the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.4.0] - 2027-01-01
+
 ### Added
 
 - **AI route** and **Human route** buttons on a hypothesis (`/route`, `/human-route`) replace **Plan route**. Each adds one
@@ -21,6 +23,9 @@ the project uses [semantic versioning](https://semver.org/).
 - **Assistant settings**: the Assistant sits next to the Prover and Referee, with its own model and token cap per canvas.
   They also apply to `/literature`, `/reset` and `/export`. The model picker under the message box is gone.
 - **Unlimited tokens** checkbox for each agent. It lifts the turn limit too.
+- **Hexagon papers.** `search_literature` also searches [Hexagon](https://hexagonmath.org/), and `add_paper`, `read_paper`
+  and `record_literature` accept `hexagon:` ids. These papers are not peer reviewed and many are AI-generated, so agents
+  are told to recheck the steps they rely on, and cards and literature results say so.
 - **Papers from any source.** `add_paper` and the Add dialog take an arXiv id, a link to a PDF or LaTeX file anywhere on
   the web, or a `.tex`/`.pdf` file on GitHub (pinned to the commit it resolves to), and detect which it is.
   `read_paper` reads them all; PDF text is extracted with `unpdf` and split at numbered headings and theorems. Links
@@ -58,8 +63,24 @@ the project uses [semantic versioning](https://semver.org/).
 - Batches: give a python or cpp card a list of parameter sets, and it runs once per set, in parallel.
 - Every python and C++ run reports peak memory and CPU time. `run_card` with `profile` adds a cProfile summary.
 
+### Fixed
+
+- The bundled desktop daemon reads the release version without needing the source checkout.
+- Resumed Codex sessions count only newly used tokens, including after a provider counter reset.
+- Codex model discovery reports the current Lemmata version.
+
 ### Changed
 
+- Run times and CPU time of a minute or more read as `1 min 38 s` or `2 h 5 min` instead of seconds.
+- Lean checks start much faster: agents import the Mathlib modules they need instead of all of Mathlib, and `search_lean`
+  loads only a declaration's own module to check it.
+- **Tidy layout** orders each column by age, oldest card at the top and newest at the bottom.
+- Codex tool results show their text in the debug transcript instead of `[object Object]`.
+- The MCP server speaks the 2026-07-28 protocol as well as the older ones, so Claude Code connects without a refused
+  request first.
+- Dependencies are up to date, including Hono 5, React Flow 13 and the MCP SDK 2.
+- Claude Code's model list comes from the installed CLI, as Codex's does, so new models show up without an app update.
+  If the CLI cannot list them, Haiku, Sonnet and Opus are offered.
 - Agent instructions are shorter and no longer sent twice. Claude used to receive only the first part of the canvas
   instructions, so guidance on C++, long runs, saved results, plots and sources now reaches it for the first time.
 - **Edit project** saves the title and statement. It used to discard them.
@@ -136,7 +157,8 @@ First public release.
 - Desktop app (Tauri) for Linux, macOS and Windows that runs its own daemon.
 - Landing page on Vercel.
 
-[Unreleased]: https://github.com/stepanvanzuriak/lemmata/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/stepanvanzuriak/lemmata/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/stepanvanzuriak/lemmata/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/stepanvanzuriak/lemmata/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/stepanvanzuriak/lemmata/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/stepanvanzuriak/lemmata/releases/tag/v0.1.0
