@@ -8,6 +8,7 @@ const toolNames: Record<keyof Toolchain, string> = {
   lean: "Lean",
   python: "Python",
   uv: "uv",
+  cxx: "C++",
 };
 
 const shortVersion = (version: string) =>
@@ -33,7 +34,6 @@ function statusOf(isError: boolean, isPending: boolean) {
   return { label: "Daemon running", dot: "text-lm-ok" };
 }
 
-/** `compact` is a dot for the collapsed sidebar; hovering it says the rest. */
 export function DaemonStatus({ compact = false }: { compact?: boolean }) {
   const { data, isError, isPending } = useWorkspace();
 

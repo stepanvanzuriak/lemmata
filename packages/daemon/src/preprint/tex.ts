@@ -1,7 +1,6 @@
 const VERBATIM =
   /\\begin\{(verbatim\*?|lstlisting|Verbatim|minted)\}[\s\S]*?\\end\{\1\}/g;
 const COMMENT = /(?<!\\)((?:\\\\)*)%.*$/gm;
-/** Greek, arrows and math operators: pdfLaTeX has no glyphs for them in text. */
 const MATH_CHARS = /[Ͱ-Ͽ←-⇿∀-⋿ℕℝ]/g;
 
 const all = (text: string, pattern: RegExp) =>
@@ -45,7 +44,6 @@ function braceIssues(text: string) {
   return depth > 0 ? [`${depth} { never closed`] : [];
 }
 
-/** Mistakes that stop a .tex from compiling or leave "??" in it. Not a TeX run. */
 export function texIssues(tex: string): string[] {
   const text = strip(tex);
   const labels = texLabels(tex);

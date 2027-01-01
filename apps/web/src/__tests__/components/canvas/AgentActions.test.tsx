@@ -34,13 +34,20 @@ it("keeps the hypothesis hover actions available in the expanded view with their
   render(<AgentActions canvasId="c" node={node("hypothesis")} />);
   expect(
     screen.getAllByRole("button").map((button) => button.textContent),
-  ).toEqual(["Prove", "Plan attack", "Referee", "Literature"]);
-  for (const name of ["Prove", "Plan attack", "Referee", "Literature"]) {
+  ).toEqual(["Prove", "AI route", "Human route", "Referee", "Literature"]);
+  for (const name of [
+    "Prove",
+    "AI route",
+    "Human route",
+    "Referee",
+    "Literature",
+  ]) {
     fireEvent.click(screen.getByRole("button", { name }));
   }
   expect(state.send.mock.calls.map(([command]) => command)).toEqual([
     "/prover H1",
-    "/prover H1 Propose one attack on this hypothesis as a single attack card linked to it. Do not add more than one, and do not carry it out.",
+    "/route H1",
+    "/human-route H1",
     "/referee H1",
     "/literature H1",
   ]);
@@ -48,7 +55,7 @@ it("keeps the hypothesis hover actions available in the expanded view with their
 
 it.each([
   ["goal", "Split", "/prover goal"],
-  ["attack", "Attack", "/prover H1"],
+  ["route", "Route", "/prover H1"],
   ["statement", "Prove", "/prover H1"],
   ["statement", "Referee", "/referee H1"],
 ] as const)("preserves the %s action in the viewer", (kind, label, command) => {

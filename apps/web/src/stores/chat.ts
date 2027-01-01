@@ -1,18 +1,24 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+export const CHAT_WIDTH = { min: 280, default: 360, max: 960 } as const;
+
+export function clampChatWidth(width: number) {
+  const max = Math.min(CHAT_WIDTH.max, window.innerWidth * 0.7);
+  return Math.round(Math.max(CHAT_WIDTH.min, Math.min(max, width)));
+}
+
 type ChatState = {
-  /** Lets the card viewer send `/prover H1` through the open chat panel. */
   send: ((text: string) => void) | null;
   setSend: (send: ((text: string) => void) | null) => void;
   focus: ((nodeId: string) => void) | null;
   setFocus: (focus: ((nodeId: string) => void) | null) => void;
   collapsed: boolean;
   setCollapsed: (collapsed: boolean) => void;
-  /** Model for Assistant messages; null is the agent's default. */
+  width: number;
+  setWidth: (width: number) => void;
+  /** The old chat-wide choice, used until a canvas saves Assistant settings. */
   assistantModel: string | null;
-  setAssistantModel: (model: string | null) => void;
-  /** Archived cards are drawn faded on the canvas; toggled from the cleanup notices in the chat. */
   showArchived: boolean;
   setShowArchived: (shown: boolean) => void;
 };
@@ -26,15 +32,17 @@ export const useChatStore = create<ChatState>()(
       setFocus: (focus) => set({ focus }),
       collapsed: false,
       setCollapsed: (collapsed) => set({ collapsed }),
+      width: CHAT_WIDTH.default,
+      setWidth: (width) => set({ width }),
       assistantModel: null,
       showArchived: false,
       setShowArchived: (showArchived) => set({ showArchived }),
-      setAssistantModel: (assistantModel) => set({ assistantModel }),
     }),
     {
       name: "lemmata-chat",
-      partialize: ({ collapsed, assistantModel }) => ({
+      partialize: ({ collapsed, width, assistantModel }) => ({
         collapsed,
+        width,
         assistantModel,
       }),
     },

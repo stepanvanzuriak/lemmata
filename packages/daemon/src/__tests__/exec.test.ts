@@ -69,7 +69,6 @@ it("drops secrets from an isolated environment", async () => {
 
 it("stops a shell and its child when its signal aborts", async () => {
   const controller = new AbortController();
-  // Force a separate child even when the shell optimizes the last command.
   const running = runProcess("sh", ["-c", "echo up; sleep 10 & wait"], {
     signal: controller.signal,
   });
@@ -197,12 +196,29 @@ it("saves open figures into outDir even when the card raises", async () => {
   ]);
 });
 
-it("writes nothing when matplotlib was never imported", async () => {
+it("writes no figures when matplotlib was never imported, only run stats", async () => {
   const outDir = await mkdtemp(join(tmpdir(), "lemmata-fig-"));
 
   await runPython("print(1)", python, { outDir });
 
-  expect(await readdir(outDir)).toEqual([]);
+  expect(await readdir(outDir)).toEqual(["stats.json"]);
+  const stats = JSON.parse(await readFile(join(outDir, "stats.json"), "utf8"));
+  expect(stats.peakMemoryMb).toBeGreaterThan(0);
+  expect(stats.cpuSeconds).toBeGreaterThanOrEqual(0);
+});
+
+it("profiles a run when asked", async () => {
+  const outDir = await mkdtemp(join(tmpdir(), "lemmata-fig-"));
+
+  await runPython(
+    "def slow():\n    return sum(i * i for i in range(20000))\nslow()",
+    python,
+    { outDir, env: { LEMMATA_PROFILE: "1" } },
+  );
+
+  const profile = await readFile(join(outDir, "profile.txt"), "utf8");
+  expect(profile).toContain("cumulative");
+  expect(profile).toContain("slow");
 });
 
 it.skipIf(!hasPillow)("renders a 3D figure from four angles", async () => {
@@ -335,7 +351,6 @@ it("finds the modules a card needs, dependencies first", () => {
       { name: "B", source: "import A" },
     ]),
   ).toThrow(ModuleCycleError);
-  // Python resolves its own cycles at import time.
   expect(
     moduleClosure("import a", "python", [
       { name: "a", source: "import b" },
@@ -420,7 +435,6 @@ it.skipIf(!hasLean)(
 
 it("stops a lean card that is waiting on a module build", async () => {
   const dir = await mkdtemp(join(tmpdir(), "lemmata-lean-"));
-  // Stands in for a slow module build; extra arguments go to sh unused.
   const slowLean = { cmd: "sh", args: ["-c", "sleep 3", "lean"] };
   const controller = new AbortController();
   const started = Date.now();

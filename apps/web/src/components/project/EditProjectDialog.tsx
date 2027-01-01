@@ -9,6 +9,10 @@ import {
   TextField,
 } from "@heroui/react";
 import type { Project } from "shared";
+import { useUpdateProject } from "../../api/projects";
+import { ErrorNote } from "../common/State";
+import { familiarityOf } from "../../lib/familiarity";
+import { FamiliarityField } from "./FamiliarityField";
 
 const FORM_ID = "edit-project";
 
@@ -19,14 +23,29 @@ function EditProjectForm({
   close: VoidFunction;
   project: Project;
 }) {
+  const update = useUpdateProject();
+
   return (
     <>
       <Modal.Body>
         <Form
           id={FORM_ID}
           className="flex flex-col gap-4"
-          onSubmit={() => {
-            close();
+          onSubmit={(event) => {
+            event.preventDefault();
+            const form = new FormData(event.currentTarget);
+
+            update.mutate(
+              {
+                id: project.id,
+                input: {
+                  title: String(form.get("title")),
+                  statement: String(form.get("statement")),
+                  familiarity: familiarityOf(form),
+                },
+              },
+              { onSuccess: close },
+            );
           }}
         >
           <TextField name="title" defaultValue={project.title} isRequired>
@@ -43,6 +62,9 @@ function EditProjectForm({
             />
             <FieldError />
           </TextField>
+
+          <FamiliarityField defaultValue={project.familiarity} />
+          {update.isError && <ErrorNote error={update.error} />}
         </Form>
       </Modal.Body>
 
@@ -50,12 +72,8 @@ function EditProjectForm({
         <Button variant="tertiary" slot="close">
           Cancel
         </Button>
-        <Button
-          type="submit"
-          form={FORM_ID}
-          // isPending={createProject.isPending}
-        >
-          Edit project
+        <Button type="submit" form={FORM_ID} isPending={update.isPending}>
+          Save
         </Button>
       </Modal.Footer>
     </>

@@ -37,7 +37,6 @@ export async function updateProject({
   return data;
 }
 
-/** Downloads the project as a `<title>.lemmata` zip archive. */
 export async function exportProject(project: Project) {
   const { data } = await api.get<Blob>(`/projects/${project.id}/export`, {
     responseType: "blob",
@@ -52,7 +51,6 @@ export async function exportProject(project: Project) {
   URL.revokeObjectURL(url);
 }
 
-/** Creates a project from a `.lemmata` file in a new folder `name` under `parent`. */
 export async function importProject({
   file,
   parent,
@@ -116,5 +114,14 @@ export function useImportProject() {
   return useMutation({
     mutationFn: importProject,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: projectsKey }),
+  });
+}
+
+export function useOpenProject() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (dir: string) =>
+      (await api.post<Project>("/projects/open", { dir })).data,
+    onSuccess: () => client.invalidateQueries({ queryKey: projectsKey }),
   });
 }

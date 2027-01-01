@@ -147,27 +147,25 @@ it("persists topic tags and exposes them to agents", async () => {
   expect(cleared.payload.tags).toEqual([]);
 });
 
-it("refuses attacks on a hypothesis that is ready to settle", async () => {
+it("refuses routes on a hypothesis that is ready to settle", async () => {
   const { db, run } = await canvasSetup();
   await createCards(db, run, [
     { kind: "hypothesis", title: "Whole" },
     { kind: "hypothesis", title: "Part", connectFrom: "H1" },
   ]);
   await createCards(db, run, [
-    { kind: "attack", title: "Early", connectFrom: "H1" },
+    { kind: "route", title: "Early", connectFrom: "H1" },
   ]);
   await updateCard(db, run, "H2", { status: "supported" });
 
   await expect(
-    createCards(db, run, [
-      { kind: "attack", title: "Late", connectFrom: "H1" },
-    ]),
+    createCards(db, run, [{ kind: "route", title: "Late", connectFrom: "H1" }]),
   ).rejects.toThrow("ready to settle");
 
   await updateCard(db, run, "H2", { status: "open" });
   await expect(
     createCards(db, run, [
-      { kind: "attack", title: "Again", connectFrom: "H1" },
+      { kind: "route", title: "Again", connectFrom: "H1" },
     ]),
   ).resolves.toHaveLength(1);
 });

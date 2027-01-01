@@ -62,3 +62,45 @@ it("makes streamed cards available to the viewer before the saved canvas refresh
   rerender();
   expect(result.current.nodes[0]!.data.node.collapsed).toBe(false);
 });
+
+it("keeps hidden archived cards out of the flow until they are shown", () => {
+  const card = (id: string, payload: object = {}) =>
+    ({
+      id,
+      canvasId: "c",
+      kind: "note",
+      x: 0,
+      y: 0,
+      payload: { title: id, ...payload },
+      updatedAt: "1",
+    }) as CanvasNode;
+  const gone = { archived: { at: "now" } };
+  const edge = { id: "e", fromNode: "a", toNode: "b", kind: "depends-on" };
+  saved.data = {
+    ...saved.data,
+    nodes: [card("a"), card("b", gone)],
+    edges: [edge],
+  } as unknown as CanvasDetail;
+  saved.dataUpdatedAt = 10;
+  const { result, rerender } = renderHook(
+    ({ show }) => useCanvasData("c", show),
+    { initialProps: { show: false } },
+  );
+  const ids = () => result.current.nodes.map(({ id }) => id);
+
+  expect(ids()).toEqual(["a"]);
+  expect(result.current.edges).toEqual([]);
+  expect(result.current.detail?.nodes.map(({ id }) => id)).toEqual(["a", "b"]);
+  expect(result.current.detail?.edges).toHaveLength(1);
+
+  rerender({ show: true });
+  expect(ids()).toEqual(["a", "b"]);
+  expect(result.current.edges).toHaveLength(1);
+
+  rerender({ show: false });
+  expect(ids()).toEqual(["a"]);
+
+  act(() => result.current.mergeLive([card("a", gone), card("b")], []));
+  expect(ids()).toEqual(["b"]);
+  expect(result.current.detail?.nodes).toHaveLength(2);
+});

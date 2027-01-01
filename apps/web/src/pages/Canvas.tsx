@@ -12,6 +12,7 @@ import {
   Background,
   BackgroundVariant,
   Controls,
+  NodeChangeset,
   Panel,
   ReactFlow,
   ReactFlowProvider,
@@ -34,11 +35,12 @@ import {
 import { useGetAllProjects } from "../api/projects";
 import { AddPaperDialog } from "../components/canvas/AddPaperDialog";
 import { CardViewer } from "../components/canvas/CardViewer";
-import { LearningProvider } from "../components/canvas/LearningProvider";
-import { useLearning } from "../lib/learning";
 import { LocalMiniMap } from "../components/canvas/LocalMiniMap";
 import { collapseCards } from "../components/canvas/collapse";
-import { CardNode } from "../components/canvas/cards/CardNode";
+import {
+  CardNode,
+  type CardFlowNode,
+} from "../components/canvas/cards/CardNode";
 import { KindEdge } from "../components/canvas/KindEdge";
 import { EDGE_KINDS, EDGE_LABELS } from "../components/canvas/edges";
 import {
@@ -59,7 +61,7 @@ import { paths } from "../lib/paths";
 const nodeTypes = { card: CardNode };
 const edgeTypes = { kind: KindEdge };
 
-function nextLabel(labels: (string | undefined)[], prefix: "H" | "A" | "T") {
+function nextLabel(labels: (string | undefined)[], prefix: "H" | "A") {
   const pattern = new RegExp(`^${prefix}(\\d+)$`);
   const numbers = labels.map((label) => Number(label?.match(pattern)?.[1]));
   return `${prefix}${Math.max(0, ...numbers.filter(Number.isFinite)) + 1}`;
@@ -76,9 +78,9 @@ function newPayload(
         label: nextLabel(labels, "H"),
         status: "open",
       };
-    case "attack":
+    case "route":
       return {
-        title: "New attack",
+        title: "New route",
         label: nextLabel(labels, "A"),
         status: "open",
       };
@@ -86,16 +88,16 @@ function newPayload(
       return { title: "Python check", source: "" };
     case "lean":
       return { title: "Lean check", source: "" };
+    case "cpp":
+      return {
+        title: "C++ check",
+        source:
+          '#include <cstdio>\n\nint main() {\n  std::printf("hello\\n");\n}\n',
+      };
     case "note":
       return { title: "Note" };
     case "statement":
       return { title: "New statement" };
-    case "task":
-      return {
-        title: "New task",
-        label: nextLabel(labels, "T"),
-        status: "todo",
-      };
   }
 }
 
@@ -105,7 +107,6 @@ const LITERATURE_KINDS = new Set<CanvasNode["kind"]>([
   "goal",
 ]);
 
-/** What `/literature` checks from the toolbar: the selected card when it can be checked, else the goal. */
 function literatureRef(selected?: CanvasNode) {
   if (!selected || !LITERATURE_KINDS.has(selected.kind)) {
     return "goal";
@@ -150,6 +151,7 @@ function CanvasCrumb({ canvas }: { canvas: Canvas }) {
 }
 
 function CanvasEditor({ canvasId }: { canvasId: string }) {
+  const showArchived = useChatStore((state) => state.showArchived);
   const {
     query,
     detail,
@@ -158,7 +160,7 @@ function CanvasEditor({ canvasId }: { canvasId: string }) {
     onNodesChange,
     onEdgesChange,
     mergeLive,
-  } = useCanvasData(canvasId);
+  } = useCanvasData(canvasId, showArchived);
   const { resolved } = useTheme();
   const { screenToFlowPosition, fitView } = useReactFlow();
   const wrapper = useRef<HTMLDivElement>(null);
@@ -204,8 +206,6 @@ function CanvasEditor({ canvasId }: { canvasId: string }) {
   const deleteEdge = useDeleteEdge(canvasId);
   const savePositions = useSaveNodePositions(canvasId);
   const send = (text: string) => useChatStore.getState().send?.(text);
-  const learning = useLearning();
-  const showArchived = useChatStore((state) => state.showArchived);
   const setFocus = useChatStore((state) => state.setFocus);
 
   useEffect(() => {
@@ -213,22 +213,16 @@ function CanvasEditor({ canvasId }: { canvasId: string }) {
     return () => setFocus(null);
   }, [setFocus]);
 
-  const archivedIds = useMemo(
-    () =>
-      new Set(
-        nodes.filter(({ data }) => isArchived(data.node)).map(({ id }) => id),
-      ),
-    [nodes],
-  );
-
   const uncollapsedNodes = useMemo(() => {
     if (showArchived) {
       return nodes.map((node) =>
-        archivedIds.has(node.id) ? { ...node, className: "opacity-45" } : node,
+        isArchived(node.data.node)
+          ? { ...node, className: "opacity-45" }
+          : node,
       );
     }
-    return nodes.filter(({ id }) => !archivedIds.has(id));
-  }, [nodes, archivedIds, showArchived]);
+    return nodes;
+  }, [nodes, showArchived]);
 
   const collapsedGraph = useMemo(
     () => collapseCards(uncollapsedNodes, edges, collapsedIds),
@@ -252,17 +246,10 @@ function CanvasEditor({ canvasId }: { canvasId: string }) {
   );
 
   const shownEdges = useMemo(() => {
-    const visible = showArchived
-      ? collapsedGraph.edges
-      : collapsedGraph.edges.filter(
-          ({ source, target }) =>
-            !archivedIds.has(source) && !archivedIds.has(target),
-        );
-
     if (!selectedId) {
-      return visible;
+      return collapsedGraph.edges;
     }
-    return visible.map((edge) => {
+    return collapsedGraph.edges.map((edge) => {
       const active = edge.source === selectedId || edge.target === selectedId;
 
       return {
@@ -270,7 +257,7 @@ function CanvasEditor({ canvasId }: { canvasId: string }) {
         data: { ...edge.data!, active, dim: !active },
       };
     });
-  }, [collapsedGraph.edges, selectedId, archivedIds, showArchived]);
+  }, [collapsedGraph.edges, selectedId]);
 
   if (query.isPending) {
     return <Loading label="Loading canvas..." />;
@@ -285,9 +272,12 @@ function CanvasEditor({ canvasId }: { canvasId: string }) {
   }
 
   const selected = detail.nodes.find(({ id }) => id === selectedId);
+  const archivedIds = new Set(
+    detail.nodes.filter(isArchived).map(({ id }) => id),
+  );
   const visibleDetail = {
     ...detail,
-    nodes: detail.nodes.filter((node) => !isArchived(node)),
+    nodes: detail.nodes.filter(({ id }) => !archivedIds.has(id)),
     edges: detail.edges.filter(
       ({ fromNode, toNode }) =>
         !archivedIds.has(fromNode) && !archivedIds.has(toNode),
@@ -321,7 +311,7 @@ function CanvasEditor({ canvasId }: { canvasId: string }) {
         onSuccess: (node) => {
           setSelectedId(node.id);
 
-          if (kind === "attack" && selected?.kind === "hypothesis") {
+          if (kind === "route" && selected?.kind === "hypothesis") {
             addEdge.mutate({
               fromNode: selected.id,
               toNode: node.id,
@@ -334,8 +324,13 @@ function CanvasEditor({ canvasId }: { canvasId: string }) {
   };
 
   const tidy = async () => {
+    const oldestFirst = shownNodes.toSorted(
+      (a, b) =>
+        a.data.node.createdAt.localeCompare(b.data.node.createdAt) ||
+        a.id.localeCompare(b.id),
+    );
     const positions = await tidyLayout(
-      shownNodes.map(({ id, measured, width, height, data }) => ({
+      oldestFirst.map(({ id, measured, width, height, data }) => ({
         id,
         width: measured?.width ?? width ?? cardSize(data.node).width,
         height: measured?.height ?? height ?? cardSize(data.node).height,
@@ -344,11 +339,13 @@ function CanvasEditor({ canvasId }: { canvasId: string }) {
     );
 
     onNodesChange(
-      [...positions].map(([id, position]) => ({
-        type: "position" as const,
-        id,
-        position,
-      })),
+      new NodeChangeset<CardFlowNode>(
+        [...positions].map(([id, position]) => ({
+          type: "position" as const,
+          id,
+          position,
+        })),
+      ),
     );
     savePositions.mutate(
       shownNodes.map(({ id, measured, width, height, data }) => ({
@@ -425,7 +422,7 @@ function CanvasEditor({ canvasId }: { canvasId: string }) {
             }
           }}
           deleteKeyCode={["Backspace", "Delete"]}
-          colorMode={resolved}
+          forceColorMode={resolved}
           fitView
           fitViewOptions={{ maxZoom: 1 }}
           proOptions={{ hideAttribution: true }}
@@ -445,12 +442,9 @@ function CanvasEditor({ canvasId }: { canvasId: string }) {
             <Toolbar
               onCreate={create}
               onTidy={tidy}
-              onCleanup={() => send("/tidy")}
               onReset={() => send("/reset")}
-              onLiterature={
-                learning
-                  ? undefined
-                  : () => send(`/literature ${literatureRef(selected)}`)
+              onLiterature={() =>
+                send(`/literature ${literatureRef(selected)}`)
               }
               onAddPaper={() => setAddingPaper(true)}
               onExport={() => send("/export")}
@@ -510,9 +504,7 @@ export function CanvasPage() {
 
   return (
     <ReactFlowProvider>
-      <LearningProvider canvasId={id!}>
-        <CanvasEditor key={id} canvasId={id!} />
-      </LearningProvider>
+      <CanvasEditor key={id} canvasId={id!} />
     </ReactFlowProvider>
   );
 }

@@ -1,15 +1,9 @@
 import { z } from "zod";
 import { archiveCards, MAX_ARCHIVE } from "../../cards/archive.js";
-import { findCard } from "../../cards/find.js";
-import { fieldsOf, ToolRefusal } from "../../cards/types.js";
+import { ToolRefusal } from "../../cards/types.js";
 import { cardRef, guard, type RegisterTool } from "./shared.js";
 
-const ARCHIVERS = new Set(["curator", "assistant"]);
-
-export const registerArchiveCards: RegisterTool = (
-  server,
-  { db, run, detail },
-) => {
+export const registerArchiveCards: RegisterTool = (server, { db, run }) => {
   server.registerTool(
     "archive_cards",
     {
@@ -27,28 +21,9 @@ export const registerArchiveCards: RegisterTool = (
     },
     ({ ids, reason }) =>
       guard(async () => {
-        // A Mentor retires a task it split into one task per question, before the learner answers it.
-        if (run.author.learning && run.author.role === "prover") {
-          const current = await detail();
-
-          for (const id of ids) {
-            const card = findCard(current, id);
-            const p = card && fieldsOf(card);
-
-            if (
-              card?.kind !== "task" ||
-              !run.author.agentId ||
-              p?.agentId !== run.author.agentId ||
-              p.answer?.trim()
-            ) {
-              throw new ToolRefusal(
-                `You may archive only tasks you set that have no answer yet; "${id}" is not one.`,
-              );
-            }
-          }
-        } else if (!ARCHIVERS.has(run.author.role)) {
+        if (run.author.role !== "assistant") {
           throw new ToolRefusal(
-            "Only a tidy run archives cards. Leave them and say what should go.",
+            "Only the assistant archives cards. Leave them and say what should go.",
           );
         }
 

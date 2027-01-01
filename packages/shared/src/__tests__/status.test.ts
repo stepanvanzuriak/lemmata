@@ -245,25 +245,33 @@ describe("referee notes", () => {
   });
 });
 
-describe("attack cards", () => {
-  it("shows untried, worked and failed attacks", () => {
-    expect(alone(node("attack", { status: "open" }))).toMatchObject({
+describe("route cards", () => {
+  it("shows untried, worked and failed routes", () => {
+    expect(alone(node("route", { status: "open" }))).toMatchObject({
       tone: "idle",
       label: "Untried",
     });
-    expect(alone(node("attack", { status: "worked" }))?.tone).toBe("ok");
-    expect(alone(node("attack", { status: "failed" }))?.tone).toBe("bad");
+    const progress = { established: [], remaining: ["x"], updatedAt: "now" };
+    expect(alone(node("route", { status: "open", progress }))).toMatchObject({
+      tone: "idle",
+      label: "In progress",
+    });
+    expect(alone(node("route", { status: "failed", progress }))?.label).toBe(
+      "Failed",
+    );
+    expect(alone(node("route", { status: "worked" }))?.tone).toBe("ok");
+    expect(alone(node("route", { status: "failed" }))?.tone).toBe("bad");
   });
 
-  it("an attack in progress is work in progress", () => {
+  it("an route in progress is work in progress", () => {
     expect(
-      alone(node("attack", { status: "claimed", claimedByRole: "prover" })),
+      alone(node("route", { status: "claimed", claimedByRole: "prover" })),
     ).toMatchObject({ tone: "work", label: "Prover working" });
   });
 
-  it("a worked attack does not settle its hypothesis", () => {
+  it("a worked route does not settle its hypothesis", () => {
     const h = node("hypothesis", { status: "open" });
-    const a = node("attack", { status: "worked" });
+    const a = node("route", { status: "worked" });
 
     expect(
       settleReady(h, { nodes: [h, a], edges: [edge(h, a, "depends-on")] }),

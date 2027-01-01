@@ -4,6 +4,7 @@ import { literatureCardFor, recordLiterature } from "../../cards/literature.js";
 import { findCard } from "../../cards/find.js";
 import { loadDetail } from "../../cards/load.js";
 import { addPaper } from "../../cards/paper.js";
+import { sourcesWith } from "../helpers/sources.js";
 import { feedArxiv } from "../helpers/arxiv.js";
 import { canvasSetup } from "./helpers.js";
 
@@ -23,7 +24,7 @@ it("lets any agent fill a literature card, once per target", async () => {
     h1!,
   );
 
-  const card = await recordLiterature(db, feedArxiv, run, {
+  const card = await recordLiterature(db, sourcesWith(feedArxiv), run, {
     card: first.card.id,
     verdict: "related",
     summary: "Only the ordinary-lines analogue is known.",
@@ -39,7 +40,9 @@ it("lets any agent fill a literature card, once per target", async () => {
 
 it("accepts a paper card on the canvas as a source without asking arXiv", async () => {
   const { db, run } = await canvasSetup({ role: "prover", agentId: "p1" });
-  const paper = await addPaper(db, feedArxiv, run, { id: "1208.0053" });
+  const paper = await addPaper(db, sourcesWith(feedArxiv), "/tmp/ws", run, {
+    id: "1208.0053",
+  });
   const goal = findCard(await loadDetail(db, run.canvasId), "goal")!;
   const { card } = await literatureCardFor(
     db,
@@ -48,7 +51,7 @@ it("accepts a paper card on the canvas as a source without asking arXiv", async 
   );
   const offline = { ...feedArxiv, byIds: async () => [] };
 
-  const recorded = await recordLiterature(db, offline, run, {
+  const recorded = await recordLiterature(db, sourcesWith(offline), run, {
     card: card.id,
     verdict: "related",
     summary: "Read in full.",
@@ -70,14 +73,14 @@ it("refuses a verdict without papers unless nothing was found", async () => {
     goal,
   );
 
-  await recordLiterature(db, feedArxiv, run, {
+  await recordLiterature(db, sourcesWith(feedArxiv), run, {
     card: card.id,
     verdict: "related",
     summary: "Neighbouring work.",
     papers: [{ id: "1208.0053", relevance: "Neighbouring structure." }],
   });
   await expect(
-    recordLiterature(db, feedArxiv, run, {
+    recordLiterature(db, sourcesWith(feedArxiv), run, {
       card: card.id,
       verdict: "related",
       summary: "Placeholder.",
@@ -85,13 +88,13 @@ it("refuses a verdict without papers unless nothing was found", async () => {
     }),
   ).rejects.toThrow(/needs at least one paper/);
 
-  const novel = await recordLiterature(db, feedArxiv, run, {
+  const novel = await recordLiterature(db, sourcesWith(feedArxiv), run, {
     card: card.id,
     verdict: "novel",
     summary: "Searches found nothing.",
     papers: [],
   });
-  const failed = await recordLiterature(db, feedArxiv, run, {
+  const failed = await recordLiterature(db, sourcesWith(feedArxiv), run, {
     card: card.id,
     summary: "arXiv was rate-limiting; check incomplete.",
     papers: [],

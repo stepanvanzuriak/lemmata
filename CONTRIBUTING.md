@@ -11,7 +11,7 @@ Thanks for helping. Lemmata is an early project, so small, focused changes are t
 
 ## Set up
 
-Needs Node 22 or newer. Yarn 4 is committed in `.yarn/releases`.
+Needs Node 22.12 or newer. Yarn 4 is committed in `.yarn/releases`.
 
 ```sh
 yarn install
@@ -20,6 +20,18 @@ yarn dev        # daemon on 127.0.0.1:4317 and the web app on http://localhost:5
 
 Agents need the [Claude Code](https://docs.claude.com/en/docs/claude-code) CLI. Python and Lean checks need `uv` and
 `lean`, and the tests do not depend on any of them.
+
+### Changing the app while agents run
+
+Saving daemon code does not kill running agents. `yarn dev` typechecks the change, then restarts the daemon once no
+agent or check is running; a banner offers **Restart now**. Runs cut off by a restart keep their partial reply and
+resume by themselves once; after that they show **Continue**. If the change does not typecheck, the old daemon keeps
+running.
+
+Under `yarn dev` the Assistant and the Prover may edit the app's own source while they work, when you ask or when a bug or
+missing feature blocks them. They work in your working tree, cannot commit or touch the workspace, and end with a summary
+and the files they changed. Their context includes text from papers and repositories on the canvas, so review those
+changes like any other. `/dev <request>` runs the same kind of change with only your request as context.
 
 ### Agent transcripts
 

@@ -32,12 +32,13 @@ async function setup() {
       }),
     )
   ).json();
-  const dir = figuresDir(workspaceDir, node.id);
+  const root = join(workspaceDir, "projects", project.id);
+  const dir = figuresDir(root, node.id);
 
   await mkdir(dir, { recursive: true });
   await writeFile(join(dir, "fig-1.png"), "png-bytes");
 
-  return { app, node, dir, workspaceDir, canvas: canvas! };
+  return { app, node, dir, root, workspaceDir, canvas: canvas! };
 }
 
 const get = (app: Awaited<ReturnType<typeof setup>>["app"], path: string) =>
@@ -71,9 +72,9 @@ it("rejects bad names and unknown nodes or files", async () => {
 });
 
 it("removes the figures folder when the node is deleted", async () => {
-  const { app, node, workspaceDir } = await setup();
+  const { app, node, root } = await setup();
   const res = await app.request(`/api/nodes/${node.id}`, json("DELETE"));
 
   expect(res.status).toBe(200);
-  expect(await readdir(join(workspaceDir, ".lemmata", "figures"))).toEqual([]);
+  expect(await readdir(join(root, "figures"))).toEqual([]);
 });

@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { createCards } from "../../cards/apply.js";
 import {
   describeCanvas,
+  describeRunCanvas,
   describeOne,
   describePage,
   PAGE_CHARS,
@@ -46,8 +47,8 @@ it.each(["python", "lean"] as const)(
     expect(describePage(card!, "source", PAGE_CHARS)).toBe(
       `[${card!.id}] source, chars ${PAGE_CHARS}-${PAGE_CHARS + 3} of ${PAGE_CHARS + 3}:\nEND\n[end]`,
     );
-    expect(describePage(card!, "answer", 0)).toBe(
-      `[${card!.id}] has no answer.`,
+    expect(describePage(card!, "criteria", 0)).toBe(
+      `[${card!.id}] has no criteria.`,
     );
   },
 );
@@ -103,4 +104,38 @@ it("stays under the budget with many long cards", async () => {
   expect(detail.nodes).toHaveLength(41);
   expect(text.length).toBeLessThan(20_000 + 8_000);
   expect(text).toContain('"S4-7"');
+});
+
+it("bounds automatic prompts including links and prioritizes named cards on resume", async () => {
+  const { db, run } = await canvasSetup();
+  await createCards(db, run, [
+    { kind: "hypothesis", title: "Important", text: "Check the bound" },
+    { kind: "note", title: "Old unrelated note" },
+    { kind: "note", title: "Recent information" },
+  ]);
+  const detail = await loadDetail(db, run.canvasId);
+  const since = "2030-01-01T00:00:00Z";
+  findCard(detail, "Recent information")!.updatedAt = since;
+  const resumed = describeRunCanvas(
+    detail,
+    run.author,
+    [],
+    "status of h1?",
+    since,
+  );
+  expect(resumed).toContain("Check the bound");
+  expect(resumed).toContain("Recent information");
+  expect(resumed).not.toContain("Old unrelated note");
+  detail.edges = Array(500).fill(detail.edges[0]);
+  const bounded = describeRunCanvas(
+    detail,
+    run.author,
+    [],
+    "H1",
+    undefined,
+    1000,
+  );
+  expect(bounded.length).toBeLessThanOrEqual(1000);
+  expect(bounded).toContain("Check the bound");
+  expect(bounded).toContain("get_card");
 });

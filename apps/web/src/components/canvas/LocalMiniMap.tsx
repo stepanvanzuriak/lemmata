@@ -1,25 +1,22 @@
 import { useRef, useState } from "react";
-import { Panel, useNodes, useReactFlow, useStore } from "@xyflow/react";
+import { Panel, useNodes, useReactFlow, useViewportStore } from "@xyflow/react";
 import type { CardFlowNode } from "./cards/CardNode";
 import { minimapColor } from "./minimap";
 
 const WIDTH = 140;
 const HEIGHT = 96;
-// How many viewports wide/tall the minimap covers around the current view.
 const SPAN = 3;
 
 interface Props {
   selectedId?: string | null;
 }
 
-// Unlike xyflow's MiniMap, which always fits every node, this only shows the
-// area around the viewport so large canvases stay legible.
 export function LocalMiniMap({ selectedId }: Props) {
   const nodes = useNodes<CardFlowNode>();
   const { setViewport, getZoom } = useReactFlow();
-  const [tx, ty, zoom] = useStore((s) => s.transform);
-  const width = useStore((s) => s.width);
-  const height = useStore((s) => s.height);
+  const [tx, ty, zoom] = useViewportStore((s) => s.transform);
+  const width = useViewportStore((s) => s.width);
+  const height = useViewportStore((s) => s.height);
   const svg = useRef<SVGSVGElement>(null);
 
   const view = {
@@ -31,12 +28,9 @@ export function LocalMiniMap({ selectedId }: Props) {
   const cx = view.x + view.w / 2;
   const cy = view.y + view.h / 2;
 
-  // Fit the window to the minimap's aspect ratio.
   const scale = Math.max((view.w * SPAN) / WIDTH, (view.h * SPAN) / HEIGHT);
   const winW = WIDTH * scale;
   const winH = HEIGHT * scale;
-  // Freeze the window while dragging, otherwise it follows the view and the
-  // pointer drifts relative to the map.
   const [drag, setDrag] = useState<{
     x: number;
     y: number;
@@ -91,7 +85,6 @@ export function LocalMiniMap({ selectedId }: Props) {
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);
           const p = toFlow(e);
-          // Grabbing inside the view rect keeps the grab point; elsewhere jump.
           const inside =
             p.x > view.x &&
             p.x < view.x + view.w &&

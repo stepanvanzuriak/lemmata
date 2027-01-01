@@ -24,9 +24,14 @@ async function setup() {
     { type: "session", sessionId: "codex-session" },
     { type: "done", reason: "completed" },
   ]);
-  vi.spyOn(ADAPTERS, "claude").mockImplementation(() =>
-    Object.assign(new ClaudeAdapter(), { start: claude.start.bind(claude) }),
-  );
+  vi.spyOn(ADAPTERS, "claude").mockImplementation(() => {
+    const adapter = new ClaudeAdapter();
+    vi.spyOn(adapter, "models", "get").mockReturnValue(
+      Promise.resolve([{ id: "sonnet", label: "Sonnet Test" }]),
+    );
+    adapter.start = claude.start.bind(claude);
+    return adapter;
+  });
   vi.spyOn(ADAPTERS, "codex").mockImplementation(() => {
     const adapter = new CodexAdapter();
     vi.spyOn(adapter, "models", "get").mockReturnValue(
@@ -67,7 +72,7 @@ it("offers models from both enabled providers and routes roles independently", a
   const models = await (await app.request("/api/models", json("GET"))).json();
   expect(models).toContainEqual({
     id: "claude:sonnet",
-    label: "Claude Code · Sonnet 5.5",
+    label: "Claude Code · Sonnet Test",
   });
   expect(models).toContainEqual({
     id: "codex:gpt-test",

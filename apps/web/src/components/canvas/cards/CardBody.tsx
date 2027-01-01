@@ -1,4 +1,4 @@
-import { AttackCard } from "./AttackCard";
+import { RouteCard } from "./RouteCard";
 import type { CardProps } from "./Card";
 import { CanvasLinkCard } from "./CanvasLinkCard";
 import { CodeCard } from "./CodeCard";
@@ -9,7 +9,7 @@ import { LiteratureCard } from "./LiteratureCard";
 import { MemoryCard } from "./MemoryCard";
 import { NoteCard } from "./NoteCard";
 import { PaperCard } from "./PaperCard";
-import { TaskCard } from "./TaskCard";
+import { RepositoryCard } from "./RepositoryCard";
 
 export { StatusChip } from "./Card";
 
@@ -19,10 +19,11 @@ export function CardBody(props: CardProps) {
       return <GoalCard {...props} />;
     case "hypothesis":
       return <HypothesisCard {...props} />;
-    case "attack":
-      return <AttackCard {...props} />;
+    case "route":
+      return <RouteCard {...props} />;
     case "python":
     case "lean":
+    case "cpp":
       return <CodeCard {...props} />;
     case "literature":
       return <LiteratureCard {...props} />;
@@ -34,8 +35,8 @@ export function CardBody(props: CardProps) {
       return <CanvasLinkCard {...props} />;
     case "arxiv":
       return <PaperCard {...props} />;
-    case "task":
-      return <TaskCard {...props} />;
+    case "repository":
+      return <RepositoryCard {...props} />;
     default:
       return <DefaultCard {...props} />;
   }

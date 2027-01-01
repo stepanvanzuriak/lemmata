@@ -7,7 +7,7 @@ import { loadDetail } from "../../cards/load.js";
 import { canvasSetup } from "./helpers.js";
 
 it("archives dead ends and keeps what still matters", async () => {
-  const { db, run } = await canvasSetup({ role: "curator" });
+  const { db, run } = await canvasSetup({ role: "assistant" });
   const [h1, h2, check, note] = await createCards(db, run, [
     { kind: "hypothesis", title: "Dead route" },
     { kind: "hypothesis", title: "Live route" },
@@ -57,14 +57,14 @@ it("archives dead ends and keeps what still matters", async () => {
 
 it("restores an archived card when an agent updates it or adds cards under it", async () => {
   const { db, run } = await canvasSetup({ role: "prover", agentId: "a1" });
-  const [attack, other] = await createCards(db, run, [
-    { kind: "attack", title: "Old route" },
-    { kind: "attack", title: "Older route" },
+  const [route, other] = await createCards(db, run, [
+    { kind: "route", title: "Old route" },
+    { kind: "route", title: "Older route" },
   ]);
   const hide = {
     archived: { at: "2026-01-01", reason: "reset to key points" },
   };
-  await updateNode(db, attack!.id, hide);
+  await updateNode(db, route!.id, hide);
   await updateNode(db, other!.id, hide);
 
   const updated = await updateCard(db, run, "A1", { markdown: "reused" });
@@ -81,10 +81,10 @@ it("restores an archived card when an agent updates it or adds cards under it", 
 
 it("leaves an archived card hidden when a refused call names it", async () => {
   const { db, run } = await canvasSetup({ role: "prover", agentId: "a1" });
-  const [attack] = await createCards(db, run, [
-    { kind: "attack", title: "Old route" },
+  const [route] = await createCards(db, run, [
+    { kind: "route", title: "Old route" },
   ]);
-  await updateNode(db, attack!.id, {
+  await updateNode(db, route!.id, {
     archived: { at: "2026-01-01", reason: "reset" },
   });
 
@@ -93,6 +93,6 @@ it("leaves an archived card hidden when a refused call names it", async () => {
   ).rejects.toThrow("Every card needs a title");
   const detail = await loadDetail(db, run.canvasId);
   expect(
-    detail.nodes.find((n) => n.id === attack!.id)!.payload.archived,
+    detail.nodes.find((n) => n.id === route!.id)!.payload.archived,
   ).toBeTruthy();
 });

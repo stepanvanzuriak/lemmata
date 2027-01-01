@@ -1,4 +1,10 @@
-import type { CardRun, PaperPayload } from "./cards.js";
+import { CODE_KINDS } from "./cards.js";
+import type {
+  CardProgress,
+  CardRun,
+  PaperPayload,
+  RepositoryPayload,
+} from "./cards.js";
 import type { CanvasDetail, CanvasNode } from "./canvas.js";
 
 export type Tone = "ok" | "bad" | "warn" | "work" | "idle";
@@ -14,6 +20,7 @@ export type CanvasGraph = Pick<CanvasDetail, "nodes" | "edges">;
 
 type StatusFields = {
   status?: string;
+  assignee?: string;
   archived?: unknown;
   resolved?: unknown;
   settleDismissed?: boolean;
@@ -22,6 +29,7 @@ type StatusFields = {
   run?: CardRun;
   runningSince?: number;
   claimedByRole?: string;
+  progress?: CardProgress;
 };
 
 const fields = (node: CanvasNode) => node.payload as StatusFields;
@@ -29,7 +37,7 @@ const fields = (node: CanvasNode) => node.payload as StatusFields;
 const roleName = (role?: string) =>
   role ? role[0]!.toUpperCase() + role.slice(1) : "Agent";
 
-const CHECK_KINDS = new Set(["python", "lean"]);
+const CHECK_KINDS = new Set<string>(CODE_KINDS);
 
 function runStatus(node: CanvasNode): CardStatus {
   const { run, runningSince } = fields(node);
@@ -123,18 +131,42 @@ const HYPOTHESIS_STATUS: Record<string, CardStatus> = {
   refuted: { tone: "bad", label: "Refuted" },
 };
 
-const ATTACK_STATUS: Record<string, CardStatus> = {
+const ROUTE_STATUS: Record<string, CardStatus> = {
   open: { tone: "idle", label: "Untried" },
   worked: { tone: "ok", label: "Worked" },
   failed: { tone: "bad", label: "Failed" },
 };
 
-const TASK_STATUS: Record<string, CardStatus> = {
-  todo: { tone: "idle", label: "To do" },
+const HUMAN_ROUTE_STATUS: Record<string, CardStatus> = {
+  open: { tone: "idle", label: "To do" },
   submitted: { tone: "work", label: "In review" },
-  accepted: { tone: "ok", label: "Accepted" },
   "needs-work": { tone: "warn", label: "Needs work" },
+  worked: { tone: "ok", label: "Accepted" },
+  failed: { tone: "bad", label: "Given up" },
 };
+
+export const isHumanRoute = (node: CanvasNode) =>
+  node.kind === "route" && fields(node).assignee === "human";
+
+/** The user's own notes attached to a route as its answer. */
+export function answerNotes(
+  route: CanvasNode,
+  graph: CanvasGraph,
+): CanvasNode[] {
+  const attached = new Set(
+    graph.edges
+      .filter((e) => e.fromNode === route.id && e.kind === "answered-by")
+      .map((e) => e.toNode),
+  );
+
+  return graph.nodes.filter(
+    (n) =>
+      attached.has(n.id) &&
+      n.kind === "note" &&
+      n.createdBy === "user" &&
+      !fields(n).archived,
+  );
+}
 
 function readyStatus(node: CanvasNode, graph: CanvasGraph): CardStatus | null {
   const ready = settleReady(node, graph);
@@ -166,19 +198,24 @@ export function cardStatus(
         HYPOTHESIS_STATUS[status ?? "open"] ??
         HYPOTHESIS_STATUS.open!
       );
-    case "attack":
+    case "route":
+      if (isHumanRoute(node)) {
+        return HUMAN_ROUTE_STATUS[status ?? "open"] ?? HUMAN_ROUTE_STATUS.open!;
+      }
       if (status === "claimed") {
         return {
           tone: "work",
           label: `${roleName(fields(node).claimedByRole)} working`,
         };
       }
-      return ATTACK_STATUS[status ?? "open"] ?? ATTACK_STATUS.open!;
+      if ((status ?? "open") === "open" && fields(node).progress) {
+        return { tone: "idle", label: "In progress" };
+      }
+      return ROUTE_STATUS[status ?? "open"] ?? ROUTE_STATUS.open!;
     case "python":
     case "lean":
+    case "cpp":
       return runStatus(node);
-    case "task":
-      return TASK_STATUS[status ?? "todo"] ?? TASK_STATUS.todo!;
     case "statement":
       return statementStatus(node, graph);
     case "literature":
@@ -205,16 +242,23 @@ export function cardStatus(
       }
       return { tone: "idle", label: "Abstract only" };
     }
+    case "repository": {
+      const repo = node.payload as Partial<RepositoryPayload>;
+      const verification = repo.verification?.status ?? "not-run";
+
+      if (verification === "passed") {
+        return { tone: "ok", label: "Verified" };
+      }
+      if (verification === "failed") {
+        return { tone: "bad", label: "Verification failed" };
+      }
+      return { tone: "idle", label: "Not verified" };
+    }
     default:
       return null;
   }
 }
 
-/**
- * What the linked hypotheses already decide for a goal or an open hypothesis: refuted when a
- * refuted-by hypothesis is supported, supported when every depends-on hypothesis is. Null when
- * they decide nothing yet, the card is settled, or the user dismissed the suggestion. Archived links do not count.
- */
 export function settleReady(
   card: CanvasNode,
   graph: CanvasGraph,

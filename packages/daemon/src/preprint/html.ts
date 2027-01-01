@@ -36,7 +36,6 @@ const decode = (text: string) =>
 const escape = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-/** Text outside pre and code: the part where \(...\) is math. */
 const proseOf = (body: string) => body.replace(CODE, "");
 
 export function htmlIds(body: string) {
@@ -74,10 +73,6 @@ export function htmlIssues(body: string): string[] {
   ];
 }
 
-/**
- * A self-contained page: math becomes MathML, so it needs no script, font or
- * network. `images` maps each src to a data URI.
- */
 export function renderHtml(body: string, images = new Map<string, string>()) {
   const issues: string[] = [];
   const math = (text: string) =>
@@ -102,7 +97,6 @@ export function renderHtml(body: string, images = new Map<string, string>()) {
         return "";
       }
     });
-  // split with two groups yields [text, code, tag name, text, ...].
   const content = body
     .split(CODE)
     .map((part, index) => [math(part), part, ""][index % 3])

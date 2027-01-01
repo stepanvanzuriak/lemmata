@@ -21,7 +21,6 @@ const when = (iso: string) =>
     timeStyle: "short",
   });
 
-/** A short name for an evidence card: its label, else its title. */
 function evidenceName(id: string, nodes: CanvasNode[]) {
   const card = nodes.find((n) => n.id === id);
   if (!card) {
@@ -31,7 +30,6 @@ function evidenceName(id: string, nodes: CanvasNode[]) {
   return label ?? title ?? id.slice(-6);
 }
 
-/** Asks the prover to work on one step; absent when no chat is connected. */
 function WorkButton({
   step,
   onWork,
@@ -56,7 +54,6 @@ function WorkButton({
   );
 }
 
-/** Marks a step done, or undoes the mark; absent when the card cannot be changed. */
 function DoneButton({
   step,
   done,
@@ -84,7 +81,6 @@ function DoneButton({
   );
 }
 
-/** Where work on a hypothesis or attack stands, as recorded by agents and marked by the user. */
 export function ProgressSection({
   progress,
   nodes,
@@ -93,9 +89,7 @@ export function ProgressSection({
 }: {
   progress: CardProgress;
   nodes: CanvasNode[];
-  /** Starts a prover run on the given remaining or next step. */
   onWork?: (step: string) => void;
-  /** Marks a remaining or next step done (true), or undoes that (false). */
   onDone?: (step: string, done: boolean) => void;
 }) {
   const done = progress.done ?? [];
@@ -242,7 +236,6 @@ export function ProgressSection({
   );
 }
 
-/** One line for the card on the canvas: how much is established and what is open. */
 export function ProgressSummary({ progress }: { progress?: CardProgress }) {
   if (!progress) {
     return null;

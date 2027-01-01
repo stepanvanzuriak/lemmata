@@ -33,7 +33,6 @@ for m in range(3, 81):
     A = [pt(al + i) for i in range(m)]
     B = [pt(be + j) for j in range(m)]
     C = [pt(-(al + be + k)) for k in range(2 * m - 1)]
-    # sanity: unmodified configuration lies on y = x^3 (rank 9)
     assert rank(monos(A + B + C)) == 9
     C[0] = (A[0][0] + 2 * (B[0][0] - A[0][0]), A[0][1] + 2 * (B[0][1] - A[0][1]))
     pts = A + B + C

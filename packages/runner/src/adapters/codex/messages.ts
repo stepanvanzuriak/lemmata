@@ -4,6 +4,28 @@ type Json = Record<string, unknown>;
 const object = (x: unknown): x is Json =>
   typeof x === "object" && x !== null && !Array.isArray(x);
 
+function mcpOutput({ result, error }: Json): string {
+  const value = result ?? error ?? "";
+
+  if (!object(value)) {
+    return typeof value === "string" ? value : JSON.stringify(value);
+  }
+  if (typeof value.message === "string") {
+    return value.message;
+  }
+  if (Array.isArray(value.content) && value.content.length > 0) {
+    return value.content
+      .map((part) => {
+        if (!object(part)) {
+          return String(part);
+        }
+        return typeof part.text === "string" ? part.text : `[${part.type}]`;
+      })
+      .join("\n");
+  }
+  return JSON.stringify(value.structured_content ?? value);
+}
+
 export function mapCodexLine(value: unknown): RunEvent[] {
   if (!object(value)) {
     return [];
@@ -36,11 +58,24 @@ export function mapCodexLine(value: unknown): RunEvent[] {
           events.push({
             type: "tool_result",
             id: String(item.id ?? ""),
-            output: String(item.result ?? item.error ?? ""),
+            output: mcpOutput(item),
             isError: item.status === "failed" || Boolean(item.error),
           });
         }
         return events;
+      }
+      if (item.type === "file_change" && value.type === "item.completed") {
+        const id = String(item.id ?? "");
+        const changes = Array.isArray(item.changes) ? item.changes : [];
+        return [
+          { type: "tool_use", id, name: "file_change", input: { changes } },
+          {
+            type: "tool_result",
+            id,
+            output: "",
+            isError: item.status === "failed",
+          },
+        ];
       }
       if (item.type === "command_execution") {
         const events: RunEvent[] = [
@@ -65,7 +100,6 @@ export function mapCodexLine(value: unknown): RunEvent[] {
     case "turn.completed": {
       const usage = object(value.usage) ? value.usage : {};
       const events: RunEvent[] = [];
-      // Codex counts cached tokens inside input_tokens.
       const cached = Number(usage.cached_input_tokens ?? 0);
       if (
         typeof usage.input_tokens === "number" ||

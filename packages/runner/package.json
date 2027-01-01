@@ -10,11 +10,12 @@
     "smoke": "tsx scripts/smoke.ts"
   },
   "dependencies": {
-    "core": "workspace:*"
+    "core": "workspace:*",
+    "shared": "workspace:*"
   },
   "devDependencies": {
-    "@types/node": "^26.6.5",
-    "@typescript/native": "npm:typescript@^7.0.2",
-    "tsx": "^4.23.15"
+    "@types/node": "^26.6.12",
+    "@typescript/native": "npm:typescript@^7.1.2",
+    "tsx": "^4.23.16"
   }
 }

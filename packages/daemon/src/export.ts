@@ -1,9 +1,10 @@
+import { persistentFiles } from "./archiveFiles.js";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { strToU8, Zip, ZipDeflate } from "fflate";
 import type { Db } from "core";
 import { projectExportFileName } from "shared";
-import { figuresDir } from "./runCard.js";
+import { figuresDir, projectFolder } from "./runCard.js";
 
 export const EXPORT_FORMAT = "lemmata-project";
 export const EXPORT_VERSION = 2;
@@ -13,11 +14,6 @@ const EVENT_PAGE = 500;
 
 type Entry = {
   name: string;
-  /**
-   * Already-compressed files (PNGs) skip compression. Still a deflate entry,
-   * not a stored one: a streaming unzip can't find the end of a stored entry
-   * whose size it doesn't know yet.
-   */
   store?: boolean;
   chunks: AsyncIterable<Uint8Array> | Iterable<Uint8Array>;
 };
@@ -29,7 +25,6 @@ const file = (name: string, value: unknown): Entry => ({
   chunks: [json(value)],
 });
 
-/** Streams a JSON array one element at a time, so large lists never sit in one string. */
 async function* jsonArray<T>(items: AsyncIterable<T>) {
   let first = true;
 
@@ -60,11 +55,6 @@ async function* canvases(db: Db, projectId: string) {
   }
 }
 
-/**
- * One attempt's transcript as JSON lines, read a page at a time: transcripts
- * are by far the bulk of a project and can run to hundreds of megabytes.
- * `data` is stored as JSON text already, so it is spliced in unparsed.
- */
 async function* transcript(db: Db, attemptId: string) {
   let after = 0;
 
@@ -91,9 +81,9 @@ async function* transcript(db: Db, attemptId: string) {
   }
 }
 
-async function* figures(workspaceDir: string, nodeIds: string[]) {
+async function* figures(root: string, nodeIds: string[]) {
   for (const nodeId of nodeIds) {
-    const dir = figuresDir(workspaceDir, nodeId);
+    const dir = figuresDir(root, nodeId);
     const names = await readdir(dir).catch(() => [] as string[]);
 
     for (const name of names.sort()) {
@@ -162,10 +152,11 @@ async function* entries(
     }),
   );
 
-  yield* figures(workspaceDir, nodeIds);
+  const root = await projectFolder(db, project.id, workspaceDir);
+  yield* figures(root, nodeIds);
+  yield* persistentFiles(root, new Set(nodeIds));
 }
 
-/** Feeds entries into a streaming zip, one chunk per pull, so a slow reader holds back the database reads. */
 function zipStream(source: AsyncIterable<Entry>): ReadableStream<Uint8Array> {
   let zip!: Zip;
   let produced = 0;
@@ -205,8 +196,6 @@ function zipStream(source: AsyncIterable<Entry>): ReadableStream<Uint8Array> {
         }
       });
     },
-    // The stream won't pull again after a pull that enqueued nothing, and the
-    // deflater often buffers a chunk, so pump until output appears.
     async pull(controller) {
       try {
         const before = produced;
@@ -226,12 +215,6 @@ function zipStream(source: AsyncIterable<Entry>): ReadableStream<Uint8Array> {
   });
 }
 
-/**
- * Packs a project into a zip stream: its rows (canvases with their cards,
- * links, agents and chat; attempts; memory) as JSON, each attempt's
- * transcript as JSON lines, and each card's figures. Returns null when the
- * project doesn't exist.
- */
 export async function exportProject(
   db: Db,
   projectId: string,

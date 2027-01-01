@@ -1,3 +1,4 @@
+import { folderMiddleware } from "./folders.js";
 import { Hono } from "hono";
 import type { Db } from "core";
 import type { Toolchain } from "shared";
@@ -22,6 +23,9 @@ import { settingsRoutes } from "./routes/settings.js";
 import { debugRoutes } from "./routes/debug.js";
 import type { AgentAdapter } from "runner";
 import { HttpArxivClient, type ArxivClient } from "./arxiv/arxiv.js";
+import { HttpGitHubClient, type GitHubClient } from "./sources/github.js";
+import { HttpHexagonClient, type HexagonClient } from "./sources/hexagon.js";
+import { HttpWebClient, type WebClient } from "./sources/papers.js";
 
 export type AppOptions = {
   devMode?: boolean;
@@ -32,6 +36,9 @@ export type AppOptions = {
   staticDir?: string;
   adapter?: () => AgentAdapter;
   arxiv?: ArxivClient;
+  hexagon?: HexagonClient;
+  github?: GitHubClient;
+  web?: WebClient;
   mathlib?: MathlibSetup;
 };
 
@@ -43,19 +50,45 @@ export function createApp({
   staticDir,
   adapter,
   arxiv = new HttpArxivClient(),
+  hexagon = new HttpHexagonClient(),
+  github = new HttpGitHubClient(),
+  web = new HttpWebClient(),
   mathlib = { status: mathlibStatus, install: warmLean },
   devMode = process.env.NODE_ENV === "development",
 }: AppOptions) {
   const app = new Hono()
     .use("*", hostAndOrigin(security))
-    .all("/mcp", mcpHandler({ db, workspaceDir, toolchain, arxiv, devMode }))
+    .all(
+      "/mcp",
+      mcpHandler({
+        db,
+        workspaceDir,
+        toolchain,
+        arxiv,
+        hexagon,
+        github,
+        web,
+        devMode,
+      }),
+    )
     .use("/api/*", requireToken(security))
+    .use("/api/*", folderMiddleware(db, workspaceDir))
     .get("/api/health", (c) => c.json({ ok: true }))
     .route("/api/projects", projectRoutes(db, workspaceDir))
     .route("/api/fs", fsRoutes())
     .route("/api/settings", settingsRoutes(workspaceDir))
     .route("/api/search", searchRoutes(db))
-    .route("/api", canvasRoutes(db, { workspaceDir, toolchain, arxiv }))
+    .route(
+      "/api",
+      canvasRoutes(db, {
+        workspaceDir,
+        toolchain,
+        arxiv,
+        hexagon,
+        github,
+        web,
+      }),
+    )
     .route("/api", figureRoutes({ db, workspaceDir }))
     .route("/api", preprintRoutes(workspaceDir))
     .route("/api", memoryRoutes(db))
@@ -66,6 +99,9 @@ export function createApp({
         workspaceDir,
         toolchain,
         arxiv,
+        hexagon,
+        github,
+        web,
         adapter,
         port: () => security.port,
         devMode,

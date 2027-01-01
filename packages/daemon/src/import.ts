@@ -1,5 +1,6 @@
+import { restoreFile } from "./archiveFiles.js";
 import { mkdir, readdir, rm, rmdir, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { strFromU8, Unzip, UnzipInflate } from "fflate";
 import { z } from "zod";
 import {
@@ -9,6 +10,8 @@ import {
   ulid,
   type Db,
   type Project,
+  upgradeCanvas,
+  upgradeProject,
 } from "core";
 import {
   attemptSchema,
@@ -27,11 +30,6 @@ export class ImportError extends Error {}
 
 const FIGURE_NAME = /^fig-\d+(-views)?\.png$|^figures\.json$/;
 const BATCH = 200;
-/**
- * An id-shaped token standing alone. Ids are ULIDs, but not all of them
- * (hand-made fixtures exist), so the match is loose; only tokens that are
- * ids of this import get replaced.
- */
 const ID_TOKEN = /(?<![0-9A-Za-z])[0-9A-Z]{20,40}(?![0-9A-Za-z])/g;
 
 const manifestSchema = z.object({
@@ -40,14 +38,17 @@ const manifestSchema = z.object({
 });
 
 const canvasesSchema = z.array(
-  canvasSchema.extend({
-    nodes: z.array(nodeSchema),
-    edges: z.array(edgeSchema),
-    agents: z.array(canvasAgentSchema),
-    messages: z.array(
-      chatMessageSchema.extend({ cards: z.array(z.string()).nullable() }),
-    ),
-  }),
+  z.preprocess(
+    upgradeCanvas,
+    canvasSchema.extend({
+      nodes: z.array(nodeSchema),
+      edges: z.array(edgeSchema),
+      agents: z.array(canvasAgentSchema),
+      messages: z.array(
+        chatMessageSchema.extend({ cards: z.array(z.string()).nullable() }),
+      ),
+    }),
+  ),
 );
 
 const eventSchema = z.object({
@@ -58,7 +59,6 @@ const eventSchema = z.object({
 
 type Entry = { name: string; data: Uint8Array };
 
-/** Unzips a byte stream entry by entry; each entry is held in memory only until it's handled. */
 async function* unzip(body: AsyncIterable<Uint8Array>): AsyncGenerator<Entry> {
   const ready: Entry[] = [];
   let failure: unknown = null;
@@ -146,7 +146,6 @@ async function* batches<T>(rows: T[]) {
   }
 }
 
-/** Drops claims and run markers: whoever held them isn't running here. */
 function releasePayload(payload: string) {
   try {
     const value = JSON.parse(payload) as Record<string, unknown>;
@@ -164,7 +163,6 @@ function releasePayload(payload: string) {
   }
 }
 
-/** A folder for the project: created here, or an existing empty one. */
 async function claimFolder(dir: string) {
   const info = await stat(dir).catch(() => null);
 
@@ -186,23 +184,15 @@ async function claimFolder(dir: string) {
   return false;
 }
 
-/**
- * Creates a project from a `.lemmata` archive (see export.ts) in `dir`.
- * Every id gets a fresh one, so a project can be imported next to the copy
- * it was exported from; ids mentioned inside payloads, chat and transcripts
- * are rewritten to match. On any failure the partial project is removed.
- */
 export async function importProject(
   db: Db,
   body: AsyncIterable<Uint8Array>,
-  { dir, workspaceDir }: { dir: string; workspaceDir: string },
+  { dir }: { dir: string; workspaceDir?: string },
 ): Promise<Project> {
   const createdFolder = await claimFolder(dir);
   const ids = new Map<string, string>();
-  /** Rewrites ids mentioned in free text (payloads, chat, transcripts). */
   const remap = (text: string) =>
     text.replace(ID_TOKEN, (id) => ids.get(id) ?? id);
-  /** Key columns are mapped directly, never through text matching. */
   const newId = (old: string | null) =>
     old == null ? null : (ids.get(old) ?? null);
   const fresh = (id: string) => {
@@ -210,11 +200,10 @@ export async function importProject(
     ids.set(id, next);
     return next;
   };
-  /** Keeps a reference only when it points at a row of this import. */
   const within = (set: Set<string>, id: string | null) =>
     id != null && set.has(id) ? id : null;
   const figureDirs: string[] = [];
-  /** Old node id to new: figure folders are named by the old one. */
+  const createdFiles: string[] = [];
   const nodeIds = new Map<string, string>();
 
   let project: Project | null = null;
@@ -251,13 +240,10 @@ export async function importProject(
       }
 
       if (name === "project.json") {
-        // Archives from before project modes have no mode: they are research projects.
         const row = parse(
           name,
           strFromU8(data),
-          projectSchema.extend({
-            mode: projectSchema.shape.mode.default("research"),
-          }),
+          z.preprocess(upgradeProject, projectSchema),
         );
         const [inserted] = await db
           .insert(schema.project)
@@ -265,7 +251,7 @@ export async function importProject(
             id: fresh(row.id),
             title: row.title,
             statement: row.statement,
-            mode: row.mode,
+            familiarity: row.familiarity,
             dir,
             createdAt: row.createdAt,
             updatedAt: isoNow(),
@@ -309,7 +295,6 @@ export async function importProject(
         const raw = parse(name, strFromU8(data), z.array(attemptSchema));
 
         raw.forEach((row) => attemptIds.add(fresh(row.id)));
-        // Every id is known now, so references can be rewritten.
         canvases = canvases.map((old) => {
           const canvas = parse(
             "canvases.json",
@@ -349,6 +334,8 @@ export async function importProject(
           ...parse(name, remap(JSON.stringify(old)), attemptSchema),
           id: newId(old.id)!,
           canvasId: newId(old.canvasId),
+          requestId: newId(old.requestId),
+          partialReply: null,
         }));
 
         await insertCanvases(db, projectId, canvases, canvasIds);
@@ -440,13 +427,14 @@ export async function importProject(
         continue;
       }
 
+      await restoreFile(dir, name, data, nodeIds, createdFiles);
       const figure = /^figures\/([^/]+)\/([^/]+)$/.exec(name);
 
       if (figure && FIGURE_NAME.test(figure[2]!)) {
         const nodeId = nodeIds.get(figure[1]!);
 
         if (nodeId) {
-          const target = figuresDir(workspaceDir, nodeId);
+          const target = figuresDir(dir, nodeId);
 
           await mkdir(target, { recursive: true });
           figureDirs.push(target);
@@ -467,11 +455,24 @@ export async function importProject(
       await deleteProject(db, project.id).catch(() => {});
     }
 
+    for (const file of createdFiles) {
+      await rm(file, { force: true });
+      await rmdir(dirname(file)).catch(() => {});
+    }
+    for (const path of [
+      "artifacts",
+      ".lemmata/runs",
+      ".lemmata/checkpoints",
+      ".lemmata",
+    ]) {
+      await rmdir(join(dir, path)).catch(() => {});
+    }
     await Promise.all(
       figureDirs.map((path) => rm(path, { recursive: true, force: true })),
     );
 
     if (createdFolder) {
+      await rmdir(join(dir, "figures")).catch(() => {});
       await rmdir(dir).catch(() => {});
     }
 
@@ -479,7 +480,6 @@ export async function importProject(
   }
 }
 
-/** Canvases go in parents first (a branch points at the canvas it came from), then their cards, links and agents. */
 async function insertCanvases(
   db: Db,
   projectId: string,
@@ -494,7 +494,6 @@ async function insertCanvases(
       (canvas) =>
         !canvasIds.has(canvas.parentCanvasId ?? "") ||
         inserted.has(canvas.parentCanvasId!) ||
-        // A cycle can't come from the app; break it rather than loop.
         !pending.some((other) => other.id === canvas.parentCanvasId),
     );
     const batch = next.length ? next : pending.slice(0, 1);

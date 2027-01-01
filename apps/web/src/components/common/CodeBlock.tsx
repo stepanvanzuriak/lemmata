@@ -1,13 +1,16 @@
 import { useMemo } from "react";
 import hljs from "highlight.js/lib/core";
 import python from "highlight.js/lib/languages/python";
+import cpp from "highlight.js/lib/languages/cpp";
 import javascript from "highlight.js/lib/languages/javascript";
 import typescript from "highlight.js/lib/languages/typescript";
 import json from "highlight.js/lib/languages/json";
 import bash from "highlight.js/lib/languages/bash";
 import "highlight.js/styles/github-dark.css";
+import { CODE_LANGUAGE_NAMES, type CodeKind } from "shared";
 
 hljs.registerLanguage("python", python);
+hljs.registerLanguage("cpp", cpp);
 hljs.registerLanguage("javascript", javascript);
 hljs.registerLanguage("typescript", typescript);
 hljs.registerLanguage("json", json);
@@ -68,7 +71,7 @@ export function CodeSection({
   return (
     <details className="min-w-0 rounded-lg border border-lm-line">
       <summary className="cursor-pointer px-3 py-2 text-xs font-semibold text-lm-muted select-none">
-        {language === "python" ? "Python" : "Lean"} code ·{" "}
+        {CODE_LANGUAGE_NAMES[language as CodeKind] ?? language} code ·{" "}
         {source.split("\n").length} lines
         <span className="float-right" aria-hidden="true">
           ↕

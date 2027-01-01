@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Seventy periods, one search · The Hénon map · Lemmata</title>
+    <meta
+      name="description"
+      content="How a shared search checks every real periodic point of the classical Hénon map through period 70. Explore the counts and rerun the computation."
+    />
+    <meta property="og:type" content="article" />
+    <meta property="og:title" content="Seventy periods, one search" />
+    <meta
+      property="og:image"
+      content="https://lemmata-app.vercel.app/henon-data/partition.png"
+    />
+    <link rel="icon" href="favicon.svg" />
+    <link rel="stylesheet" href="style.css" />
+    <script src="henon-70.js" defer></script>
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="top">
+        <a class="brand" href="./"><img src="favicon.svg" alt="" />Lemmata</a>
+        <nav class="top" aria-label="Primary">
+          <a class="keep" href="./#blog">Blog</a
+          ><a href="./#how">How it works</a>
+        </nav>
+      </header>
+      <main>
+        <article>
+          <span class="eyebrow">Research notes · Hénon map</span>
+          <h1>Seventy periods, <em>one search</em></h1>
+          <p class="byline">
+            Stepan Vanzuriak · <time datetime="2027-01-01">1 January 2027</time>
+          </p>
+          <p>
+            Start at the origin. Replace the point you’re looking at with a new
+            one, using the same rule every time.
+          </p>
+          <p class="equation">
+            (<i>x</i>, <i>y</i>) ↦ (1 − 1.4<i>x</i>² + <i>y</i>, 0.3<i>x</i>)
+          </p>
+          <p>
+            The first step takes you to (1, 0). The second takes you to (−0.4,
+            0.3). Keep going and you get the thin curve below. Now imagine you
+            could start anywhere in the plane. If you returned
+            <em>exactly</em> to your starting point within 70 steps, could that
+            loop attract its neighbors?
+          </p>
+          <figure class="diagram henon-map">
+            <a href="henon-data/partition.png" class="map-link">
+              <picture>
+                <source
+                  media="(prefers-color-scheme: dark)"
+                  srcset="henon-data/partition-dark.png"
+                />
+                <img
+                  src="henon-data/partition.png"
+                  width="1440"
+                  height="736"
+                  alt="A thin trajectory folds back on itself in long arcs. Blue clusters of exceptional boxes follow the arcs and extend below the sampled trajectory."
+                />
+              </picture>
+            </a>
+            <figcaption>
+              The thin curve shows 100,000 iterates after the first 1,000. Blue
+              dots mark the centers of the 957,656 boxes that needed a closer
+              look. Many centers overlap. The dots are enlarged so you can see
+              them.
+            </figcaption>
+          </figure>
+          <p>
+            Peter Graham’s
+            <a href="https://hexagonmath.org/pdf/2612.01625v1">preprint</a>
+            gives the answer. Every such orbit is a saddle. Nearby points can
+            approach along one direction and pull away along another. The
+            picture alone could never settle this question. A single trajectory
+            can miss an entire periodic orbit.
+          </p>
+          <p>
+            I wanted to know how much work it would take to check Graham’s
+            conclusion if I gave up the list of exceptional solutions his search
+            provides. I used
+            <a href="https://github.com/stepanvanzuriak/lemmata">Lemmata</a>
+            with AI assistance to develop and test a search that can deal with
+            many possible periods in the same small patch of the plane.
+          </p>
+          <h2>What one box can tell us</h2>
+          <p>
+            Write down just the successive <i>x</i> values. Two consecutive
+            values determine everything that comes after them. They also
+            determine everything that came before, because the coefficient 0.3
+            is nonzero.
+          </p>
+          <p class="equation">
+            <i>x</i><sub>i+1</sub> = 1 − 1.4<i>x</i><sub>i</sub>² + 0.3<i>x</i
+            ><sub>i−1</sub>
+          </p>
+          <p>
+            Suppose the orbit closes in five steps. Then the value four steps
+            ahead must equal the value one step behind. If the possible values
+            four steps ahead lie between 0.2 and 0.3, while those one step
+            behind lie between 0.6 and 0.7, we can cross out five for the entire
+            box. Six is still in play. It has a different pair of values to
+            compare.
+          </p>
+          <p>
+            The program keeps a row of 70 yes-or-no flags for each box. It
+            computes forward and backward bounds once, using Taylor models to
+            keep track of how both starting coordinates affect later values. It
+            can then cross out several periods before splitting the box. When a
+            bound gets too wide to help, the flag stays on.
+          </p>
+          <h2>Where the proof could go wrong</h2>
+          <p>
+            One stretch of expansion doesn’t settle a whole orbit. Something
+            later in the loop could undo it. This is where I needed Graham’s
+            cone criterion and chain lemma from his
+            <a
+              href="https://github.com/6/clank-lab/tree/henon-periodic-orbits-v1/results/henon-periodic-orbits"
+              >supplement</a
+            >.
+          </p>
+          <p>
+            For every possible visit, the search can rule out the return,
+            certify a local stretch of expansion in a cone of directions, or
+            bound the trace of the derivative around the entire loop. The last
+            test is decisive wherever it succeeds. Moving the starting point
+            around the loop leaves that trace unchanged.
+          </p>
+          <p>
+            Suppose a nonsaddle orbit had slipped through. It could never pass
+            the trace test. It couldn’t visit a box proved to escape, either.
+            That leaves an expanding block at <em>every</em> phase. Graham’s
+            chain lemma then forces a saddle, contradicting the assumption. The
+            crucial word is “every.” At each split the program follows both
+            children, and even one unresolved terminal case makes verification
+            fail.
+          </p>
+          <h2>Where the work went</h2>
+          <p>
+            On the Lemmata canvas I kept the partition, the search and the
+            negative control on separate cards. That let me ask a concrete
+            question without rebuilding the partition each time. How often does
+            the shared search have to hand a box to a single period?
+          </p>
+          <p>
+            Through period 20, one scan of the exceptional boxes sufficed. At
+            period 70 alone, 917,071 additional boxes needed individual
+            treatment. Move the cutoff to see when the work starts to grow.
+          </p>
+          <figure
+            class="diagram cutoff"
+            hidden
+            data-nodes="[[957656,0],[957656,0],[957656,0],[957656,0],[957656,0],[957656,0],[957656,0],[957656,0],[957656,0],[957656,0],[957656,0],[957656,0],[957656,0],[957656,0],[957656,0],[957656,0],[957656,0],[957656,0],[957656,0],[957656,0],[957656,0],[957656,0],[957656,0],[957656,0],[957656,0],[957656,0],[957656,0],[957656,0],[957656,0],[957656,0],[957656,0],[957658,0],[957658,0],[957658,0],[957662,0],[957704,0],[957760,0],[957812,0],[957994,0],[958256,0],[958686,0],[959176,0],[959674,0],[960710,0],[961820,0],[963572,0],[966148,2],[970405,11],[976990,9],[985167,25],[997260,25],[1014510,110],[1040617,107],[1078397,400],[1133211,394],[1203248,865],[1293128,1126],[1393576,2156],[1511323,2769],[1640095,4044],[1798386,6249],[1974191,9363],[2169563,11800],[2398112,24109],[2661174,36530],[2985241,64873],[3401785,118576],[3984633,225442],[4857782,467633],[6219555,917071]]"
+          >
+            <label for="period"
+              >Check through period
+              <output id="cutoff" for="period">70</output></label
+            >
+            <input
+              id="period"
+              type="range"
+              min="1"
+              max="70"
+              value="70"
+              step="1"
+            />
+            <div class="range-ends"><span>1</span><span>70</span></div>
+            <div class="node-bar" aria-hidden="true">
+              <span id="shared"></span><span id="individual"></span>
+            </div>
+            <div aria-live="polite" aria-atomic="true">
+              <strong id="total"></strong> total search nodes
+              <div class="node-key">
+                <span id="shared-count"></span
+                ><span id="individual-count"></span>
+              </div>
+              <p id="work"></p>
+            </div>
+            <figcaption>
+              Each shared node counts once, at the smallest period it carries.
+              The bar uses the same scale at every cutoff. These are recorded
+              search nodes, not counts of orbits.
+            </figcaption>
+          </figure>
+          <p>
+            The
+            <a href="henon-data/a164-counts.csv" download
+              >70 rows of search data</a
+            >
+            give a useful check. The shared search visited 4,325,866 nodes and
+            the individual searches visited another 1,893,689. Add them and you
+            get <strong>6,219,555 nodes</strong>. Every row has zero unresolved
+            cases.
+          </p>
+          <h2>How I tried to make it fail</h2>
+          <p>
+            I changed the quadratic coefficient from 1.4 to 0.3. Now (1, 1) maps
+            right back to itself and attracts nearby points. I handed this known
+            sink to the period-one search. It refused to certify it, exactly as
+            it should. You’ll see “unresolved” at the end of a successful rerun
+            because this deliberately failing test runs last.
+          </p>
+          <p>
+            That control checks the failure path. The numerical argument still
+            depends on correct interval bounds. Graham’s FLINT checker
+            independently replayed the escape and block leaves of my rebuilt
+            partition. Lean checked the deduction from the stated hypotheses.
+            Neither one checked every numerical decision in the exceptional
+            search.
+          </p>
+          <h2>Try the computation</h2>
+          <p>
+            Download the
+            <a href="henon-data/henon-period-70.tar.gz" download
+              >reproduction package (1.5 MB)</a
+            >. On Linux with GNU C++20, binary128 support, Python 3 and GNU
+            coreutils, start with the saved partition. From the download
+            directory, run
+          </p>
+          <pre><code>tar -xzf henon-period-70.tar.gz
+cd paper
+sha256sum -c SHA256SUMS
+sh rerun.sh --saved</code></pre>
+          <p>
+            Look for <code>all 70 rows matched</code> before the sink control.
+            This checks the partition digest and runs the exceptional search.
+            For the full computation, install the FLINT, MPFR and GMP
+            development files, GCC, pkg-config and curl. Then run the following
+            from the same directory.
+          </p>
+          <pre><code>sh rerun.sh --compare</code></pre>
+          <p>
+            This rebuilds the partition, compares it byte for byte, runs 16
+            FLINT workers, and runs the full search and repeats it for periods
+            59–70. The script downloads Graham’s pinned checker source if needed
+            and checks its digest before compilation.
+          </p>
+          <h2>What ten minutes buys</h2>
+          <p>
+            On an AMD Ryzen 5 7535U I recorded 34 CPU seconds building the
+            partition, 504 verifying it and 81 searching periods 1–70. That’s
+            about 10 minutes 19 seconds of CPU time. The parallel workers’ times
+            are added together.
+          </p>
+          <p>
+            For periods 59–70, my search took 77 CPU seconds. I summed the 1,218
+            archived P1 records for the same range and got 11.11 CPU hours. The
+            machines and partitions differ, and Graham’s search also isolates
+            and lists solutions. The roughly 520-fold ratio compares two
+            different jobs. It can’t tell us how much faster either
+            implementation would be on identical work.
+          </p>
+          <p>
+            What I find most useful is that I can check a statement about every
+            orbit through period 70 without ever learning where each orbit is.
+            Period 71 remains outside this computation.
+          </p>
+          <p>
+            <a href="henon-data/manuscript.pdf"
+              >Read the eight-page draft (PDF)</a
+            >
+            ·
+            <a href="henon-data/henon-period-70.tar.gz" download
+              >Download the code and logs</a
+            >
+          </p>
+          <a href="erdos-588.html">More research notes · Erdős #588 →</a>
+        </article>
+      </main>
+    </div>
+  </body>
+</html>

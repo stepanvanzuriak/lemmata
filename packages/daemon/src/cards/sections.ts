@@ -1,6 +1,5 @@
 const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
 
-/** Whether each line sits inside a fenced code block (fence lines included). */
 function fencedLines(lines: string[]) {
   let open: string | null = null;
 
@@ -23,12 +22,6 @@ function fencedLines(lines: string[]) {
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/**
- * Replaces the body of the markdown section with this heading (any level, case
- * insensitive), up to the next heading of the same or a higher level. A missing
- * section is appended as a level-2 heading. Lets agents update one part of a long
- * card without rewriting, or even seeing, the rest of it.
- */
 export function replaceSection(
   markdown: string,
   heading: string,

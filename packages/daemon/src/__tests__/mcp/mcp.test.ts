@@ -1,8 +1,9 @@
+import { MCP_TEXT_LIMIT } from "../../mcp/instructions.js";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { Client } from "@modelcontextprotocol/client";
+import type { CallToolResult } from "@modelcontextprotocol/client";
 import type { AgentAdapter, RunEvent, StartOptions } from "runner";
 import type { Canvas, Project } from "shared";
 import { expect, it } from "vitest";
@@ -51,7 +52,6 @@ const connect = (app: App, options: StartOptions) =>
   connectMcp(() => app, options);
 const call = callTool;
 
-/** An agent that only knows its MCP config and runs a fixed tool script. */
 class ScriptedTools implements AgentAdapter {
   readonly name = "scripted-tools";
   readonly models = [];
@@ -87,10 +87,19 @@ it("lists tools for a live secret", async () => {
   });
   const { tools } = await client.listTools();
 
-  expect(client.getInstructions()).toContain("run_card");
+  expect(client.getInstructions()).toContain("get_card");
+  // Claude Code cuts longer ones, so agents would never see the rest.
+  expect(client.getInstructions()!.length).toBeLessThanOrEqual(MCP_TEXT_LIMIT);
+  expect(
+    tools
+      .filter((t) => (t.description?.length ?? 0) > MCP_TEXT_LIMIT)
+      .map((t) => t.name),
+  ).toEqual([]);
   expect(tools.map((t) => t.name).sort()).toEqual([
     "add_paper",
+    "add_repository",
     "archive_cards",
+    "check_cpp",
     "check_lean",
     "check_python",
     "connect_cards",
@@ -101,8 +110,10 @@ it("lists tools for a live secret", async () => {
     "get_card",
     "get_module_declaration",
     "get_module_index",
+    "list_artifacts",
     "read_canvas",
     "read_paper",
+    "read_repository",
     "record_literature",
     "remember",
     "resolve_note",
@@ -113,9 +124,11 @@ it("lists tools for a live secret", async () => {
     "search_literature",
     "search_project_cards",
     "search_python",
+    "search_repository",
     "stop_card",
     "update_card",
     "update_progress",
+    "wait_card",
   ]);
 });
 
@@ -129,7 +142,6 @@ it("gives every tool a title and behaviour hints", async () => {
   const { tools } = await client.listTools();
   const preprint = Object.keys(TOOL_META).filter((t) => t.endsWith("preprint"));
 
-  // Only an export run gets the preprint tools.
   expect(preprint).toHaveLength(4);
   expect([...tools.map((t) => t.name), ...preprint].sort()).toEqual(
     Object.keys(TOOL_META).sort(),
@@ -203,7 +215,6 @@ it("indexes all canvas cards by type and reports LaTeX errors to agents", async 
   expect(textOf(broken)).toContain("Invalid LaTeX in text");
   expect(textOf(broken)).toContain("retry the call");
 
-  // More than search_cards' maximum page size, all returned in one index.
   for (let start = 0; start < 55; start += 8) {
     const result = await call(client, "create_cards", {
       cards: Array.from({ length: Math.min(8, 55 - start) }, (_, i) => ({
@@ -327,12 +338,10 @@ it("indexes module cards, reads one declaration, and runs cards that import them
     (await call(client, "get_module_declaration", { name: "absent" })).isError,
   ).toBe(true);
 
-  // Running the importer runs the module, but not its __main__ block.
   const run = textOf(await call(client, "run_card", { id: "uses arith" }));
   expect(run).toContain("stdout:\n42");
   expect(run).not.toContain("demo");
 
-  // A draft module replaces the saved one for a scratch check only.
   const draft = textOf(
     await call(client, "check_python", {
       source: "from arith import double\nprint(double(21))",
@@ -346,6 +355,114 @@ it("indexes module cards, reads one declaration, and runs cards that import them
   });
   expect(clash.isError).toBe(true);
   expect(textOf(clash)).toMatch(/already exists in this project/);
+});
+
+it("adds a checked source as a card when the run matches addCard.when", async () => {
+  const { app, secret } = await setup();
+  const client = await connect(app, {
+    cwd: "/tmp",
+    prompt: "",
+    mcpServers: mcpConfigFor(secret, 4317),
+  });
+
+  const skipped = textOf(
+    await call(client, "check_python", {
+      source: "raise SystemExit(1)",
+      addCard: { when: "passed", title: "Never saved" },
+    }),
+  );
+  expect(skipped).toContain("no card was added (when: passed)");
+  expect((await call(client, "get_card", { id: "Never saved" })).isError).toBe(
+    true,
+  );
+
+  const added = textOf(
+    await call(client, "check_python", {
+      source: "print(6 * 7)",
+      addCard: { title: "Product", text: "Prints `6 * 7`." },
+    }),
+  );
+  expect(added).toContain("stdout:\n42");
+  expect(added).toMatch(/added python card \[[^\]]+\] "Product"/);
+
+  const card = textOf(
+    await call(client, "get_card", { id: "Product", field: "output" }),
+  );
+  expect(card).toContain("42");
+
+  const plotted = await call(client, "check_python", {
+    source: `${STUB_PYPLOT}\nplt._plot(1, title="Curve")`,
+    addCard: { title: "Plot" },
+  });
+  expect(textOf(plotted)).toMatch(/added python card/);
+  expect(plotted.content.filter((c) => c.type === "image")).toHaveLength(1);
+
+  await call(client, "create_cards", {
+    cards: [{ kind: "python", title: "Placeholder", source: "" }],
+  });
+  const filled = textOf(
+    await call(client, "check_python", {
+      source: "print('filled')",
+      addCard: { card: "Placeholder" },
+    }),
+  );
+  expect(filled).toMatch(/saved the source and this result on python card/);
+  expect(
+    textOf(
+      await call(client, "get_card", { id: "Placeholder", field: "source" }),
+    ),
+  ).toContain("print('filled')");
+  expect(
+    textOf(
+      await call(client, "get_card", { id: "Placeholder", field: "output" }),
+    ),
+  ).toContain("filled");
+
+  const wrongKind = await call(client, "check_python", {
+    source: "print(1)",
+    addCard: { card: "goal" },
+  });
+  expect(wrongKind.isError).toBe(true);
+  expect(textOf(wrongKind)).toMatch(/must be a python card/);
+
+  const untitled = await call(client, "check_python", {
+    source: "print(1)",
+    addCard: {},
+  });
+  expect(untitled.isError).toBe(true);
+
+  const withDrafts = await call(client, "check_python", {
+    source: "print(1)",
+    modules: [{ name: "m", source: "" }],
+    addCard: { title: "Drafty" },
+  });
+  expect(withDrafts.isError).toBe(true);
+  expect(textOf(withDrafts)).toMatch(/draft modules/);
+});
+
+it("lets agents list a python card's packages", async () => {
+  const { app, secret } = await setup();
+  const client = await connect(app, {
+    cwd: "/tmp",
+    prompt: "",
+    mcpServers: mcpConfigFor(secret, 4317),
+  });
+  const create = (card: object) =>
+    call(client, "create_cards", { cards: [{ title: "ODE", ...card }] });
+  const read = async () =>
+    textOf(await call(client, "get_card", { id: "ODE" }));
+
+  await create({ kind: "python", source: "", packages: ["scipy>=1.10"] });
+  expect(await read()).toContain("packages: scipy>=1.10");
+  await call(client, "update_card", { id: "ODE", packages: [] });
+  expect(await read()).not.toContain("packages:");
+
+  expect((await create({ kind: "lean", packages: ["scipy"] })).isError).toBe(
+    true,
+  );
+  expect((await create({ kind: "python", packages: ["./x"] })).isError).toBe(
+    true,
+  );
 });
 
 it("answers a repeated, unchanged get_card with a short notice", async () => {
@@ -473,7 +590,6 @@ it("searches cards with compact pages, content matches and archive filtering", a
     all.cards.find((card: { archived?: boolean }) => card.archived),
   ).toMatchObject({ title: "Old parity route", archived: true });
 
-  // Other canvases must not appear in the run's search.
   await app.request("/api/projects", {
     method: "POST",
     headers: authed({ "content-type": "application/json" }),
@@ -602,7 +718,6 @@ it.skipIf(!hasPillow)(
     expect(
       images.every((i) => i.type === "image" && i.mimeType === "image/png"),
     ).toBe(true);
-    // the 3D figure's strip is a re-encoded PNG, unlike the stub's own bytes
     expect(images[1]).not.toEqual(images[0]);
   },
 );
@@ -634,7 +749,6 @@ it("stop_card ends a running card and run_card returns what it printed", async (
   for (let i = 0; i < 200 && !isCardRunning(id); i++) {
     await new Promise((done) => setTimeout(done, 25));
   }
-  // Let python start and print before it is stopped.
   await new Promise((done) => setTimeout(done, 500));
   const stopped = await call(client, "stop_card", { id });
   const result = await running;
@@ -648,6 +762,60 @@ it("stop_card ends a running card and run_card returns what it printed", async (
   expect(textOf(await call(client, "stop_card", { id: "goal" }))).toContain(
     "cannot be run",
   );
+});
+
+it("runs a card in the background, waits for it, and lists its artifacts", async () => {
+  const { app, secret } = await setup();
+  const client = await connect(app, {
+    cwd: "/tmp",
+    prompt: "",
+    mcpServers: mcpConfigFor(secret, 4317),
+  });
+  const created = await call(client, "create_cards", {
+    cards: [
+      {
+        kind: "python",
+        title: "slow table",
+        source: [
+          "import lemmata, time",
+          "print('building', lemmata.params(), flush=True)",
+          "time.sleep(1)",
+          "lemmata.save('table-%d' % lemmata.params()['k'], list(range(5)))",
+        ].join("\n"),
+      },
+    ],
+  });
+  const id = textOf(created).match(/\[(\w+)\]/)![1]!;
+
+  const started = textOf(
+    await call(client, "run_card", {
+      id,
+      background: true,
+      timeout_minutes: 30,
+      params: [{ k: 1 }, { k: 2 }],
+    }),
+  );
+  expect(started).toContain("in the background");
+
+  const early = textOf(await call(client, "wait_card", { id, minutes: 0.005 }));
+  expect(early).toContain("Still running");
+
+  const done = textOf(await call(client, "wait_card", { id }));
+  expect(done).toContain("Result: Batch 2/2 passed");
+  expect(done).toContain("artifacts: saved table-1");
+  expect(done).toMatch(/resources: peak memory/);
+
+  const card = textOf(await call(client, "get_card", { id }));
+  expect(card).toContain("timeout: 30 min");
+  expect(card).toContain("batch: 2 parameter sets");
+
+  const artifacts = textOf(await call(client, "list_artifacts", {}));
+  expect(artifacts).toContain("table-1 · unverified");
+  expect(artifacts).toContain("table-2 · unverified");
+
+  const single = textOf(await call(client, "run_card", { id, params: [] }));
+  expect(single).toContain("Result: Exit 1");
+  expect(single).toContain("KeyError");
 });
 
 const PAPER_TEX = [
@@ -823,4 +991,55 @@ it("updates one markdown section without resending the card", async () => {
     section: { heading: "Progress", content: "y" },
   });
   expect(both.isError).toBe(true);
+});
+
+it.each([
+  ["auto", "2026-07-28"],
+  ["legacy", "2025-11-25"],
+] as const)("serves %s clients over protocol %s", async (mode, version) => {
+  const { app, secret } = await setup();
+  const client = await connectMcp(
+    () => app,
+    { mcpServers: mcpConfigFor(secret, 4317) } as unknown as StartOptions,
+    mode,
+  );
+
+  expect(client.getNegotiatedProtocolVersion()).toBe(version);
+  expect((await client.listTools()).tools.length).toBeGreaterThan(20);
+  expect(textOf(await call(client, "read_canvas", {}))).toContain("Collatz");
+});
+
+it("answers Claude Code's server/discover probe", async () => {
+  const { app, secret } = await setup();
+  const res = await app.request("/mcp", {
+    method: "POST",
+    headers: {
+      host: HOST,
+      authorization: `Bearer ${secret}`,
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      "mcp-protocol-version": "2026-07-28",
+      "mcp-method": "server/discover",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: "server-discover-probe-1",
+      method: "server/discover",
+      params: {
+        _meta: {
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientInfo": {
+            name: "claude-code",
+            version: "2.1.358",
+          },
+          "io.modelcontextprotocol/clientCapabilities": {},
+        },
+      },
+    }),
+  });
+
+  expect(res.status).toBe(200);
+  expect(await res.json()).toMatchObject({
+    result: { supportedVersions: expect.arrayContaining(["2026-07-28"]) },
+  });
 });

@@ -3,32 +3,34 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "dev": "NODE_ENV=development LEMMATA_TOKEN=dev-token tsx watch src/cli.ts serve .dev-workspace --no-open --origin http://localhost:5173 --origin http://127.0.0.1:5173",
+    "dev": "NODE_ENV=development LEMMATA_TOKEN=dev-token node scripts/dev.mjs serve .dev-workspace --no-open --origin http://localhost:5173 --origin http://127.0.0.1:5173",
     "lemmata": "tsx src/cli.ts",
     "typecheck": "tsc --noEmit",
     "mcp-smoke": "tsx scripts/mcp-smoke.ts"
   },
   "dependencies": {
-    "@hono/node-server": "^2.1.5",
-    "@hono/zod-validator": "^0.9.1",
-    "@modelcontextprotocol/sdk": "^1.32.1",
-    "commander": "^15.0.0",
+    "@hono/node-server": "^2.2.0",
+    "@hono/zod-validator": "^0.9.3",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "commander": "^15.1.0",
     "core": "workspace:*",
-    "fast-xml-parser": "^5.11.2",
-    "fflate": "^0.8.3",
-    "hono": "^4.13.13",
-    "katex": "^0.19.0",
+    "fast-xml-parser": "^5.12.2",
+    "fflate": "^0.8.4",
+    "hono": "^5.0.6",
+    "katex": "^0.19.4",
     "nanotar": "^0.3.0",
     "open": "^11.0.4",
     "remark-parse": "^11.0.0",
     "runner": "workspace:*",
     "shared": "workspace:*",
     "unified": "^11.0.5",
+    "unpdf": "^3.1.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^26.6.5",
-    "@typescript/native": "npm:typescript@^7.0.2",
-    "tsx": "^4.23.0"
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@types/node": "^26.6.12",
+    "@typescript/native": "npm:typescript@^7.1.2",
+    "tsx": "^4.23.16"
   }
 }

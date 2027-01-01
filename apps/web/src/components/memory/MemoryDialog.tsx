@@ -137,7 +137,6 @@ function MemoryForm({
   );
 }
 
-/** Adds an entry by hand, or edits `entry` when given. */
 export function MemoryDialog({
   entry,
   projects,

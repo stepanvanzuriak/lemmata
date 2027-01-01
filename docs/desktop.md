@@ -33,7 +33,7 @@ Only install builds you downloaded from this repository's releases page.
 
 ## Building it yourself
 
-Needs Node 22+, Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
+Needs Node 22.12+, Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
 
 ```sh
 yarn install

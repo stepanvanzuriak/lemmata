@@ -1,6 +1,6 @@
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { Client } from "@modelcontextprotocol/client";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import type { CallToolResult } from "@modelcontextprotocol/client";
 import type { AgentAdapter, RunEvent, StartOptions } from "runner";
 import type { ChatEvent } from "shared";
 import { HOST, type testApp } from "./app.js";
@@ -15,9 +15,16 @@ export const appFetch =
     return app().request(String(url), { ...init, headers });
   };
 
-export async function connectMcp(app: () => App, options: StartOptions) {
+export async function connectMcp(
+  app: () => App,
+  options: StartOptions,
+  mode: "legacy" | "auto" = "auto",
+) {
   const { url, headers } = options.mcpServers!.lemmata!;
-  const client = new Client({ name: "test-agent", version: "0" });
+  const client = new Client(
+    { name: "test-agent", version: "0" },
+    { versionNegotiation: { mode } },
+  );
 
   await client.connect(
     new StreamableHTTPClientTransport(new URL(url), {
@@ -44,11 +51,6 @@ export type Step = (
   options: StartOptions,
 ) => Promise<RunEvent[]>;
 
-/**
- * An agent that knows only its start options: it reports a session (resumed or new),
- * runs scripted MCP tool calls and replies. `app` is a getter because the app is built
- * with this adapter.
- */
 export class ScriptedAgent implements AgentAdapter {
   readonly name = "scripted";
   readonly models = [{ id: "fast", label: "Fast" }];
@@ -87,7 +89,6 @@ export class ScriptedAgent implements AgentAdapter {
   }
 }
 
-/** Parses a finished SSE body into chat events. */
 export function parseSse(body: string): ChatEvent[] {
   return body
     .split("\n\n")

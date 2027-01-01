@@ -2,12 +2,11 @@ export type {
   Project,
   CreateProjectInput,
   UpdateProjectInput,
-  ProjectMode,
+  Familiarity,
 } from "core/schema";
 
 export const PROJECT_EXPORT_EXTENSION = "lemmata";
 
-/** File name for an exported project: its title with path-unsafe characters dropped. */
 export function projectExportFileName(title: string) {
   const base =
     title

@@ -67,6 +67,25 @@ function Filter({
   );
 }
 
+function memoryNotice(memory: ReturnType<typeof useMemory>, filtered: boolean) {
+  if (memory.isPending) {
+    return <Loading label="Loading memory..." />;
+  }
+  if (memory.error) {
+    return <ErrorNote error={memory.error} onRetry={() => memory.refetch()} />;
+  }
+  return memory.data.length === 0 ? (
+    <Empty
+      title={filtered ? "No matching entries" : "Nothing remembered yet"}
+      description={
+        filtered
+          ? "Change the filters to see more."
+          : "Agents save facts, dead ends and ideas here as they work. You can add your own."
+      }
+    />
+  ) : null;
+}
+
 export function MemoryPage() {
   const [projectId, setProjectId] = useState(ALL);
   const [kind, setKind] = useState(ALL);
@@ -128,22 +147,9 @@ export function MemoryPage() {
         />
       </div>
 
-      {memory.isPending ? (
-        <Loading label="Loading memory..." />
-      ) : memory.error ? (
-        <ErrorNote error={memory.error} onRetry={() => memory.refetch()} />
-      ) : memory.data.length === 0 ? (
-        <Empty
-          title={filtered ? "No matching entries" : "Nothing remembered yet"}
-          description={
-            filtered
-              ? "Change the filters to see more."
-              : "Agents save facts, dead ends and ideas here as they work. You can add your own."
-          }
-        />
-      ) : (
+      {memoryNotice(memory, filtered) ?? (
         <ul className="m-0 flex list-none flex-col gap-2 p-0">
-          {sortEntries(memory.data).map((entry) => (
+          {sortEntries(memory.data ?? []).map((entry) => (
             <MemoryRow
               key={entry.id}
               entry={entry}

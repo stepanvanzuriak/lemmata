@@ -1,6 +1,8 @@
 import { addEdge, addNode, isoNow, updateNode, type Db } from "core";
 import {
   LITERATURE_VERDICTS,
+  paperIdOf,
+  parseHexagonId,
   type CanvasDetail,
   type CanvasNode,
   type LiteraturePayload,
@@ -8,8 +10,8 @@ import {
   type Paper,
   type PaperPayload,
 } from "shared";
-import type { ArxivClient } from "../arxiv/arxiv.js";
 import { arxivId } from "../arxiv/atom.js";
+import type { SourceClients } from "./paper.js";
 import { findCard } from "./find.js";
 import { loadDetail, toCanvasNode } from "./load.js";
 import { freeSpot } from "./place.js";
@@ -87,7 +89,7 @@ export async function literatureCardFor(
 
 export async function recordLiterature(
   db: Db,
-  arxiv: ArxivClient,
+  { arxiv, hexagon }: Pick<SourceClients, "arxiv" | "hexagon">,
   run: RunContext,
   record: LiteratureRecord,
 ): Promise<CanvasNode> {
@@ -129,21 +131,33 @@ export async function recordLiterature(
   for (const node of detail.nodes) {
     const paper = node.payload as Partial<PaperPayload>;
 
-    if (node.kind === "arxiv" && !isArchived(node) && paper.arxivId) {
-      seen.set(paper.arxivId, {
-        id: paper.arxivId,
-        title: paper.title ?? paper.arxivId,
+    const id = paperIdOf(paper);
+
+    if (node.kind === "arxiv" && !isArchived(node) && id) {
+      seen.set(id, {
+        id,
+        title: paper.title ?? id,
         authors: paper.authors ?? [],
         published: paper.published ?? "",
         abstract: paper.abstract ?? "",
-        url: paper.url ?? `https://arxiv.org/abs/${paper.arxivId}`,
+        url: paper.url ?? `https://arxiv.org/abs/${id}`,
       });
     }
   }
-  const wanted = record.papers.map((p) => ({ ...p, id: arxivId(p.id) }));
+  const wanted = record.papers.map((p) => ({
+    ...p,
+    id: parseHexagonId(p.id) ?? arxivId(p.id),
+  }));
   const missing = wanted.filter((p) => !seen.has(p.id)).map((p) => p.id);
 
-  for (const paper of await arxiv.byIds(missing)) {
+  const onHexagon = missing.filter((id) => parseHexagonId(id));
+  const onArxiv = missing.filter((id) => !parseHexagonId(id));
+  const fetched = await Promise.all([
+    arxiv.byIds(onArxiv),
+    ...onHexagon.map(async (id) => (await hexagon.byId(id)) ?? []),
+  ]);
+
+  for (const paper of fetched.flat()) {
     seen.set(paper.id, paper);
   }
 
@@ -151,7 +165,7 @@ export async function recordLiterature(
 
   if (unknown.length > 0) {
     throw new ToolRefusal(
-      `arXiv has no paper ${unknown.join(", ")}. Use ids returned by search_literature.`,
+      `No paper found for ${unknown.join(", ")}. Use ids returned by search_literature.`,
     );
   }
 

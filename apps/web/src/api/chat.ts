@@ -78,7 +78,6 @@ export const fetchMessages = async (canvasId: string, before?: string) =>
     })
   ).data;
 
-/** The newest page of the chat; older pages come from `fetchMessages`. */
 export function useMessages(canvasId: string) {
   return useQuery({
     queryKey: messagesKey(canvasId),
@@ -86,11 +85,9 @@ export function useMessages(canvasId: string) {
   });
 }
 
-/** Under the canvas key, so a finished run refreshes it. */
 export const exchangesKey = (canvasId: string, nodeId: string) =>
   ["canvas", canvasId, "exchanges", nodeId] as const;
 
-/** Earlier chat runs that targeted or changed a card, oldest first. */
 export function useCardExchanges(canvasId: string, nodeId: string) {
   return useQuery({
     queryKey: exchangesKey(canvasId, nodeId),
@@ -115,7 +112,9 @@ export function useServerRuns(canvasId: string) {
     queryKey: runsKey(canvasId),
     queryFn: async () =>
       (await api.get<RunInfo[]>(`/canvases/${canvasId}/runs`)).data,
-    refetchInterval: (query) => (query.state.data?.length ? 3_000 : false),
+    // Under yarn dev the daemon can resume runs by itself after a restart.
+    refetchInterval: (query) =>
+      query.state.data?.length || import.meta.env.DEV ? 3_000 : false,
   });
 }
 

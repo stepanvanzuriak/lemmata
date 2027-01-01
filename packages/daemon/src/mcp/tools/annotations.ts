@@ -1,9 +1,9 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
+import type { McpServer } from "@modelcontextprotocol/server";
+import type { ToolAnnotations } from "@modelcontextprotocol/server";
+import { z } from "zod";
 
 type ToolMeta = { title: string; annotations: ToolAnnotations };
 
-/** Looks something up on this canvas or project and changes nothing. */
 const read = (title: string, openWorld = false): ToolMeta => ({
   title,
   annotations: { readOnlyHint: true, openWorldHint: openWorld },
@@ -26,12 +26,6 @@ const write = (
   },
 });
 
-/**
- * Display title and behaviour hints for every MCP tool, in one place so they
- * stay consistent. destructive: the tool can overwrite or remove what is
- * there, not only add. openWorld: it reaches arXiv. The spec reads a missing
- * openWorldHint as true, so every tool states it.
- */
 export const TOOL_META: Record<string, ToolMeta> = {
   read_canvas: read("Read canvas"),
   get_canvas_index: read("List canvas cards"),
@@ -43,14 +37,18 @@ export const TOOL_META: Record<string, ToolMeta> = {
   get_module_declaration: read("Read module declaration"),
   search_lean: read("Search Lean and Mathlib"),
   search_python: read("Search Python libraries"),
-  search_literature: read("Search arXiv", true),
+  search_literature: read("Search arXiv and Hexagon", true),
   read_paper: read("Read paper", true),
+  read_repository: read("Read repository", true),
+  search_repository: read("Search repository", true),
 
   read_preprint: read("Read preprint draft"),
 
-  // They run arbitrary code with file access, so they are not read-only.
   check_python: write("Try Python", { destructive: false, idempotent: false }),
   check_lean: write("Try Lean", { destructive: false, idempotent: false }),
+  check_cpp: write("Try C++", { destructive: false, idempotent: false }),
+  wait_card: read("Wait for card run"),
+  list_artifacts: read("List artifacts"),
   run_card: write("Run card", { destructive: false, idempotent: false }),
   stop_card: write("Stop card", { destructive: true, idempotent: true }),
 
@@ -80,6 +78,11 @@ export const TOOL_META: Record<string, ToolMeta> = {
     idempotent: true,
     openWorld: true,
   }),
+  add_repository: write("Add repository", {
+    destructive: false,
+    idempotent: true,
+    openWorld: true,
+  }),
   write_preprint: write("Write preprint", {
     destructive: true,
     idempotent: false,
@@ -98,14 +101,8 @@ export const TOOL_META: Record<string, ToolMeta> = {
   }),
 };
 
-/**
- * The server, with `registerTool` filling in each tool's title and hints from
- * TOOL_META. A tool missing from it fails at registration, so none ships
- * without them.
- */
 export function withToolMeta(
   server: McpServer,
-  /** Tools this run does not get: their registration is skipped. */
   hidden: ReadonlySet<string> = new Set(),
 ): McpServer {
   const register = server.registerTool.bind(server) as (
@@ -132,7 +129,15 @@ export function withToolMeta(
         if (hidden.has(name)) {
           return undefined;
         }
-        return register(name, { ...config, ...meta }, callback);
+        return register(
+          name,
+          {
+            ...config,
+            ...meta,
+            inputSchema: z.object(config.inputSchema as z.ZodRawShape),
+          },
+          callback,
+        );
       };
     },
   });

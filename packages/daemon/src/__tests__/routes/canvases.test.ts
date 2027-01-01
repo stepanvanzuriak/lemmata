@@ -1,7 +1,7 @@
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { Canvas, CanvasDetail, CanvasEdge, CanvasNode } from "shared";
 import type { ArxivClient } from "../../arxiv/arxiv.js";
 import { authed, testApp } from "../helpers/app.js";
@@ -235,6 +235,38 @@ it("runs a python card and clears the run when the source changes", async () => 
   expect((await edited.json()).payload.run).toBeUndefined();
 });
 
+it("stops a running card", async () => {
+  const { app, canvas, detail } = await setup();
+  const node = (await (
+    await app.request(
+      `/api/canvases/${canvas.id}/nodes`,
+      send("POST", {
+        kind: "python",
+        payload: { title: "spin", source: "while True:\n    pass" },
+      }),
+    )
+  ).json()) as CanvasNode;
+  const stop = () => app.request(`/api/nodes/${node.id}/stop`, send("POST"));
+  const current = async () =>
+    (await detail()).nodes.find((n) => n.id === node.id)!.payload as {
+      runningSince?: number;
+    };
+
+  expect(await (await stop()).json()).toEqual({ stopped: 0 });
+
+  const run = app.request(`/api/nodes/${node.id}/run`, send("POST"));
+  await vi.waitFor(async () =>
+    expect((await current()).runningSince).toBeDefined(),
+  );
+
+  expect(await (await stop()).json()).toEqual({ stopped: 1 });
+  expect((await current()).runningSince).toBeUndefined();
+  expect((await run).status).toBe(200);
+  expect(
+    (await app.request("/api/nodes/missing/stop", send("POST"))).status,
+  ).toBe(404);
+});
+
 it("refuses to run a card that is not code", async () => {
   const { app, goal } = await setup();
   const res = await app.request(`/api/nodes/${goal.id}/run`, send("POST"));
@@ -346,4 +378,89 @@ it("branches a card into a new linked canvas", async () => {
   expect(
     (await app.request("/api/nodes/missing/branch", send("POST"))).status,
   ).toBe(404);
+});
+
+it("stores a python card's packages and refuses anything but PyPI names", async () => {
+  const { app, canvas } = await setup();
+  const add = (payload: object, kind = "python") =>
+    app.request(
+      `/api/canvases/${canvas.id}/nodes`,
+      send("POST", { kind, payload }),
+    );
+  const created = await add({ title: "ODE", packages: ["scipy"] });
+  expect(created.status).toBe(201);
+  const node = (await created.json()) as CanvasNode;
+  expect(node.payload).toMatchObject({ packages: ["scipy"] });
+
+  expect((await add({ packages: ["--index-url=x"] })).status).toBe(400);
+  expect((await add({ packages: ["scipy"] }, "lean")).status).toBe(400);
+  const patched = await app.request(
+    `/api/nodes/${node.id}`,
+    send("PATCH", { packages: ["git+https://x.test/y"] }),
+  );
+  expect(patched.status).toBe(400);
+  expect((await patched.json()).error).toMatch(/not a PyPI package/);
+});
+
+it("archives a user's card, sends it as a stub and restores it whole", async () => {
+  const { app, canvas, goal, detail } = await setup();
+  const source = "x = 1\n".repeat(200);
+  const run = {
+    ok: true,
+    badge: "Passed",
+    runAt: "now",
+    output: {
+      stdout: "y".repeat(5000),
+      stderr: "",
+      exitCode: 0,
+      timedOut: false,
+      durationMs: 1,
+    },
+  };
+  const created = (await (
+    await app.request(
+      `/api/canvases/${canvas.id}/nodes`,
+      send("POST", {
+        kind: "python",
+        payload: {
+          title: "Check",
+          text: "t".repeat(900),
+          markdown: "Body",
+          source,
+          run,
+        },
+      }),
+    )
+  ).json()) as CanvasNode;
+  const archive = (id: string) =>
+    app.request(`/api/nodes/${id}/archive`, send("POST"));
+  const listed = async () =>
+    (await detail()).nodes.find(({ id }) => id === created.id)!
+      .payload as Record<string, unknown>;
+
+  expect((await listed()).source).toBe(source);
+  expect((await archive(goal.id)).status).toBe(409);
+  expect((await archive("missing")).status).toBe(404);
+  expect((await archive(created.id)).status).toBe(200);
+
+  const stub = await listed();
+  expect(stub.archived).toMatchObject({ at: expect.any(String) });
+  expect(String(stub.source).length).toBeLessThan(400);
+  expect(stub.text).toBe("t".repeat(900));
+  expect(stub).not.toHaveProperty("markdown");
+  expect(stub.run).toMatchObject({
+    ok: true,
+    output: { stdout: "", exitCode: 0 },
+  });
+
+  const full = (await (
+    await app.request(`/api/nodes/${created.id}`, send("GET"))
+  ).json()) as CanvasNode;
+  expect(full.payload).toMatchObject({ markdown: "Body", source, run });
+
+  await app.request(
+    `/api/canvases/${canvas.id}/restore`,
+    send("POST", { ids: [created.id] }),
+  );
+  expect(await listed()).toMatchObject({ source, run, archived: null });
 });

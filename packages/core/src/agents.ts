@@ -18,7 +18,6 @@ export function getAgent(db: Db, id: string): Promise<CanvasAgent | undefined> {
   return db.query.canvasAgent.findFirst({ where: { id } });
 }
 
-/** Throws on a second agent with the same role on a canvas (unique index). */
 export async function addAgent(
   db: Db,
   input: {
@@ -26,6 +25,7 @@ export async function addAgent(
     role: AgentRole;
     model?: string | null;
     tokenCap?: number | null;
+    unlimited?: boolean;
   },
 ): Promise<CanvasAgent> {
   const [row] = await db.insert(canvasAgent).values(input).returning();
@@ -35,7 +35,11 @@ export async function addAgent(
 export async function updateAgent(
   db: Db,
   id: string,
-  patch: { model?: string | null; tokenCap?: number | null },
+  patch: {
+    model?: string | null;
+    tokenCap?: number | null;
+    unlimited?: boolean;
+  },
 ): Promise<CanvasAgent | undefined> {
   const [row] = await db
     .update(canvasAgent)
@@ -57,7 +61,6 @@ export async function removeAgent(
   return row;
 }
 
-/** Releases every claim and stale run marker; run at daemon start so a crash can't lock hypotheses forever. */
 export async function clearClaims(db: Db): Promise<number> {
   const rows = await db
     .update(canvasNode)

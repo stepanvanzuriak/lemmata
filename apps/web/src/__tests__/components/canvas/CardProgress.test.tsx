@@ -29,7 +29,6 @@ it("shows established results with their evidence, remaining steps and the next 
   expect(section.textContent).toContain("Established · 1");
   expect(section.textContent).toContain("Helper");
   expect(screen.getByTitle("check1").textContent).toBe("Rotation step");
-  // An evidence card that is not loaded falls back to a short id.
   expect(screen.getByTitle("gone").textContent).toBe("gone");
   expect(section.textContent).toContain("Remaining · 2");
   expect(section.textContent).toContain("Monotone tail limit");
@@ -86,8 +85,8 @@ it("collapses to a one-line summary and expands again", () => {
 });
 
 it("names the card by id in the prover request", () => {
-  const attack = { id: "01ABC", kind: "attack", payload: { label: "A413" } };
-  const request = workOnStep(attack as CanvasNode, "Chain rule");
+  const route = { id: "01ABC", kind: "route", payload: { label: "A413" } };
+  const request = workOnStep(route as CanvasNode, "Chain rule");
   expect(request.startsWith("/prover 01ABC Work on this step")).toBe(true);
   expect(request).toContain("Chain rule");
   expect(request).toContain("update_progress");

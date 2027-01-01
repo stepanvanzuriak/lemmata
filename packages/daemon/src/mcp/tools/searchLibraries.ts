@@ -25,13 +25,12 @@ import {
   searchPython,
 } from "../../search/pythonIndex.js";
 import { leanCommand, mathlibDir, mathlibInstalled } from "../../toolchain.js";
-import { guard, type RegisterTool } from "./shared.js";
+import { guard, packageList, type RegisterTool } from "./shared.js";
 
 const SKIPPED_PACKAGES = new Set(["Cli", "importGraph", "proofwidgets"]);
 
 let rootsCache: Promise<LeanRoot[]> | undefined;
 
-/** Resolved once Mathlib is installed; before that, looked up again each call. */
 function leanRoots(): Promise<LeanRoot[]> {
   rootsCache ??= findLeanRoots().then((roots) => {
     if (roots.length < 2) {
@@ -42,7 +41,6 @@ function leanRoots(): Promise<LeanRoot[]> {
   return rootsCache;
 }
 
-/** At most two Mathlib-importing Lean processes at once. */
 let running = 0;
 const waiting: (() => void)[] = [];
 
@@ -62,8 +60,6 @@ async function limited<T>(work: () => Promise<T>): Promise<T> {
 async function findLeanRoots(): Promise<LeanRoot[]> {
   const roots: LeanRoot[] = [];
   const packages = join(mathlibDir(), ".lake", "packages");
-  // From the Mathlib project, so the core sources match the pinned toolchain
-  // and elan skips its network lookup of a channel default.
   const prefix = await runProcess("lean", ["--print-prefix"], {
     cwd: mathlibInstalled() ? mathlibDir() : undefined,
     timeoutMs: 30_000,
@@ -84,11 +80,6 @@ async function findLeanRoots(): Promise<LeanRoot[]> {
 
 const GREP_LINE_CHARS = 240;
 
-/**
- * Scans the files off the main thread: the pattern comes from an agent, and one
- * that backtracks badly would otherwise block the daemon. Plain CommonJS, so it
- * runs the same from source and from the build.
- */
 const GREP_WORKER = `
 const { parentPort, workerData } = require("node:worker_threads");
 const { readFileSync } = require("node:fs");
@@ -111,7 +102,6 @@ for (const file of files) {
 parentPort.postMessage(lines);
 `;
 
-/** Source lines matching the pattern, as `Module:line: text`, stopping once `wanted` are found. */
 export function grepSources(
   files: { module: string; path: string }[],
   pattern: RegExp,
@@ -152,7 +142,6 @@ export function grepSources(
 const describe = (e: LeanEntry) =>
   `- ${e.kind} ${e.name} (${e.module}:${e.line})\n  ${e.signature}${e.doc ? `\n  -- ${e.doc.slice(0, 200)}` : ""}`;
 
-/** Runs a throwaway file through the same Lean (and Mathlib) the checks use. */
 async function runLeanSnippet(source: string, timeoutMs: number) {
   return limited(() => runLeanFile(source, timeoutMs));
 }
@@ -167,7 +156,6 @@ async function runLeanFile(source: string, timeoutMs: number) {
     await writeFile(file, source);
     const out = await runProcess(cmd, [...args, file], { cwd, timeoutMs });
 
-    // The file is deleted afterwards; keep agents from hunting for it.
     return out.timedOut
       ? `Timed out after ${timeoutMs / 1000}s.`
       : `${out.stdout}${out.stderr}`.replaceAll(file, "<query>").trim() ||
@@ -175,6 +163,42 @@ async function runLeanFile(source: string, timeoutMs: number) {
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+const MULTIPLICATIVE: Record<string, string> = {
+  sum: "prod",
+  add: "mul",
+  zero: "one",
+  neg: "inv",
+  sub: "div",
+  nsmul: "pow",
+};
+
+export const multiplicativeName = (name: string) =>
+  name.replace(
+    /(^|[._])(sum|add|zero|neg|sub|nsmul)(?=$|[._'])/g,
+    (_, before: string, word: string) => before + MULTIPLICATIVE[word],
+  );
+
+const UNRESOLVED = /unknown|does not exist/i;
+
+async function checkDeclaration(name: string) {
+  const check = (module: string) =>
+    runLeanSnippet(
+      `import ${module}\nset_option pp.fieldNotation.generalized false\n#check @${name}\n#print axioms ${name}`,
+      120_000,
+    );
+  const index = await leanIndex(await leanRoots());
+  const exact = index.names.indexOf(name);
+  const id = exact >= 0 ? exact : index.names.indexOf(multiplicativeName(name));
+
+  if (id >= 0) {
+    const output = await check(moduleOf(index, id));
+    if (!UNRESOLVED.test(output)) {
+      return output;
+    }
+  }
+  return check("Mathlib");
 }
 
 export const registerSearchLibraries: RegisterTool = (
@@ -185,16 +209,15 @@ export const registerSearchLibraries: RegisterTool = (
     "search_lean",
     {
       description: [
-        "Search the Lean 4 libraries installed for checks: Mathlib, Batteries, Aesop, Qq and the Lean core (Init, Std, Lean). Use it before writing a Lean proof, and before concluding that a lemma is missing; Mathlib names are systematic, so rephrase and try several modes.",
-        "mode name (default): every word of the query must occur in a declaration's name, signature or docstring; name matches rank first. Words are split on case and underscores, so `Nat sub add cancel` finds Nat.sub_add_cancel and `tendsto atTop` finds Filter.Tendsto lemmas. Name pieces follow the statement: mul, add, sub, le, lt, eq, ne, pos, nonneg, zero, one, of (implies), iff, comm, assoc, cancel, self.",
+        "Search the Lean 4 libraries used by checks (Mathlib, Batteries, Aesop, Qq, Lean core). Use it before proving a lemma, and try several phrasings and modes before concluding that one is missing.",
+        "mode name (default): every word of the query must occur in a declaration's name, signature or docstring; name matches rank first. `Nat sub add cancel` finds Nat.sub_add_cancel. Name pieces follow the statement: mul, add, sub, le, lt, pos, nonneg, of (implies), iff, comm, assoc, cancel.",
         "mode regex: a JavaScript regular expression tested against names and signatures, for exact shapes such as `^Finset\\.sum_.*comm`.",
         "mode module: find files by path or module docstring (`Analysis SpecialFunctions Log`), then query their contents with the module's name as a name-mode word.",
-        "mode check: pass an exact declaration name; Lean prints its real elaborated type (`#check @name`) with implicit arguments, after instances and notation are resolved. Use it to confirm a hit before relying on it.",
-        "mode exact or apply: pass a goal as a Lean proposition (e.g. `∀ a b : ℕ, a + b = b + a`); runs `exact?` or `apply?` against all of Mathlib, which finds lemmas by statement rather than by name. Slow (up to a few minutes); results are suggestions to verify with run_card.",
-        "mode source: pass an exact declaration name; returns its file, line and source text (the proof too, up to 150 lines), so you can read how Mathlib proves something or what a definition unfolds to.",
-        "mode grep: a JavaScript regular expression tested against every source line, proofs and comments included, for text the declaration index does not cover (a tactic call, a notation, a pattern inside proofs). Returns module, line and the matching line; follow up with mode source.",
-        "Use these modes rather than shell commands on the library files: they search the same sources the checks build against.",
-        "Results list kind, qualified name, module, line, signature and docstring, 25 per page (use offset). The scan is textual; a declaration made by a macro may be missing, so confirm absence with mode exact or check before giving up.",
+        "mode check: pass an exact declaration name; returns its elaborated type (`#check @name`). Confirm a hit with it before relying on it.",
+        "mode exact or apply: pass a goal as a Lean proposition (e.g. `∀ a b : ℕ, a + b = b + a`); runs `exact?` or `apply?` against Mathlib to find lemmas by statement. Takes up to a few minutes.",
+        "mode source: pass an exact declaration name; returns its source, proof included, up to 150 lines.",
+        "mode grep: a JavaScript regular expression tested against every source line, for text inside proofs, tactics or notation.",
+        "25 results per page (use offset). Declarations made by macros may be missing, so confirm absence with mode exact or check.",
       ].join(" "),
       inputSchema: {
         query: z.string().trim().min(1).max(2000),
@@ -237,8 +260,6 @@ export const registerSearchLibraries: RegisterTool = (
     },
     ({ query, mode, kind, module, limit, offset }) =>
       guard(async () => {
-        // Checks run through `lake env lean` once Mathlib is set up, so that
-        // is enough even if the startup probe of `lean` failed.
         if (!(await toolchain).lean && !mathlibInstalled()) {
           throw new ToolRefusal("Lean is not installed on this machine.");
         }
@@ -282,10 +303,7 @@ export const registerSearchLibraries: RegisterTool = (
           ).join("\n\n");
         }
         if (mode === "check") {
-          return runLeanSnippet(
-            `import Mathlib\nset_option pp.fieldNotation.generalized false\n#check @${query}\n#print axioms ${query}`,
-            120_000,
-          );
+          return checkDeclaration(query);
         }
         if (mode === "exact" || mode === "apply") {
           return runLeanSnippet(
@@ -388,7 +406,7 @@ export const registerSearchLibraries: RegisterTool = (
         "mode search (default): every query word must occur in a qualified name, signature or docstring; name matches rank first (`sympy ntheory factor`, `matplotlib 3d surface`, `numpy cumulative sum`).",
         "Names are where the code is defined (numpy._core.fromnumeric.cumulative_sum); users usually import them from the package root (numpy.cumulative_sum).",
         "mode doc: pass an exact dotted name (`sympy.ntheory.factor_.factorint`); returns the live signature and full docstring from the installed version.",
-        "25 results per page (use offset). Libraries beyond the defaults are searched only if installed in the check environment.",
+        '25 results per page (use offset). To search another PyPI package, name it in packages (it is installed for the search) and its import name in libs, e.g. packages ["scipy"], libs ["scipy"]; mode doc needs packages too. List the same packages on the card that uses them.',
       ].join(" "),
       inputSchema: {
         query: z.string().trim().min(1).max(500),
@@ -396,19 +414,27 @@ export const registerSearchLibraries: RegisterTool = (
         libs: z
           .array(z.string().regex(/^[A-Za-z_][\w]*$/))
           .max(20)
-          .optional(),
+          .optional()
+          .describe(
+            "Import names to search instead of the defaults, e.g. sklearn",
+          ),
+        packages: packageList
+          .optional()
+          .describe(
+            "PyPI packages to install for the search, e.g. scikit-learn",
+          ),
         kind: z.enum(["module", "class", "function", "method"]).optional(),
         limit: z.number().int().min(1).max(100).default(25),
         offset: z.number().int().min(0).default(0),
       },
     },
-    ({ query, mode, libs, kind, limit, offset }) =>
+    ({ query, mode, libs, packages, kind, limit, offset }) =>
       guard(async () => {
         const chain = await toolchain;
 
         if (mode === "doc") {
           try {
-            return await pythonDoc(chain, query);
+            return await pythonDoc(chain, query, packages);
           } catch (error) {
             throw new ToolRefusal(
               `No documentation for ${query}: ${error instanceof Error ? error.message : String(error)}`,
@@ -416,13 +442,15 @@ export const registerSearchLibraries: RegisterTool = (
           }
         }
 
-        const entries = await pythonIndex(chain, libs ?? DEFAULT_LIBS).catch(
-          (error: Error) => {
-            throw new ToolRefusal(
-              `Python search is unavailable: ${error.message}`,
-            );
-          },
-        );
+        const entries = await pythonIndex(
+          chain,
+          libs ?? DEFAULT_LIBS,
+          packages,
+        ).catch((error: Error) => {
+          throw new ToolRefusal(
+            `Python search is unavailable: ${error.message}`,
+          );
+        });
         const hits = searchPython(entries, query).filter(
           (h) => !kind || h.kind === kind,
         );

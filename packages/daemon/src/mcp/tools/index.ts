@@ -1,10 +1,14 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { findCard } from "../../cards/find.js";
 import { loadDetail } from "../../cards/load.js";
 import { ToolRefusal, type RunContext } from "../../cards/types.js";
 import { registerAddPaper } from "./addPaper.js";
 import { registerArchiveCards } from "./archiveCards.js";
-import { registerCheckLean, registerCheckPython } from "./checkSource.js";
+import {
+  registerCheckCpp,
+  registerCheckLean,
+  registerCheckPython,
+} from "./checkSource.js";
 import { registerConnectCards } from "./connectCards.js";
 import { registerDisconnectCards } from "./disconnectCards.js";
 import { registerCreateCards } from "./createCards.js";
@@ -16,6 +20,11 @@ import { registerPreprint } from "./preprint.js";
 import { registerReadCanvas } from "./readCanvas.js";
 import { registerReadPaper } from "./readPaper.js";
 import { registerRecordLiterature } from "./recordLiterature.js";
+import {
+  registerAddRepository,
+  registerReadRepository,
+  registerSearchRepository,
+} from "./repository.js";
 import { registerRemember } from "./remember.js";
 import { registerResolveNote } from "./resolveNote.js";
 import { registerRunCard } from "./runCard.js";
@@ -51,29 +60,20 @@ const TOOLS: RegisterTool[] = [
   registerRunCard,
   registerCheckPython,
   registerCheckLean,
+  registerCheckCpp,
   registerStopCard,
   registerRemember,
   registerSearchLiterature,
   registerSearchLibraries,
   registerAddPaper,
   registerReadPaper,
+  registerAddRepository,
+  registerReadRepository,
+  registerSearchRepository,
   registerRecordLiterature,
   registerArchiveCards,
   registerPreprint,
 ];
-
-/** In a learning project the human searches and builds: agents get no literature search and no code tools. */
-const LEARNING_HIDDEN = [
-  "search_literature",
-  "add_paper",
-  "record_literature",
-  "check_python",
-  "check_lean",
-  "update_progress",
-];
-
-/** The Reviewer checks the learner's Lean and Python, so it may look up what they used. */
-const LEARNING_SEARCH = ["search_lean", "search_python"];
 
 const PREPRINT_TOOLS = [
   "write_preprint",
@@ -82,7 +82,6 @@ const PREPRINT_TOOLS = [
   "finish_preprint",
 ];
 
-/** An export reads the canvas and may re-check code, but never changes a card. */
 const EXPORT_HIDDEN = [
   "create_cards",
   "update_card",
@@ -96,6 +95,7 @@ const EXPORT_HIDDEN = [
   "stop_card",
   "remember",
   "add_paper",
+  "add_repository",
   "record_literature",
 ];
 
@@ -103,14 +103,7 @@ export function hiddenTools(run: RunContext): Set<string> {
   if (run.author.role === "export") {
     return new Set(EXPORT_HIDDEN);
   }
-  if (!run.author.learning) {
-    return new Set(PREPRINT_TOOLS);
-  }
-  return new Set([
-    ...PREPRINT_TOOLS,
-    ...LEARNING_HIDDEN,
-    ...(run.author.role === "referee" ? [] : LEARNING_SEARCH),
-  ]);
+  return new Set(PREPRINT_TOOLS);
 }
 
 export function registerTools(

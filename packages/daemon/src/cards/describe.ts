@@ -1,18 +1,25 @@
 import {
+  answerNotes,
+  citePaperId,
+  isHumanRoute,
+  paperIdOf,
+  parseHexagonId,
   cardStatus,
+  isCodeKind,
   type CardRun,
   type CanvasDetail,
   type CanvasNode,
   type LiteraturePayload,
+  type PaperPayload,
+  type RepositoryPayload,
 } from "shared";
 import { editRight } from "./rights.js";
 import { describeProgress } from "./progress.js";
-import { rawOutput, runSections } from "./runOutput.js";
+import { rawOutput, runDetails, runSections } from "./runOutput.js";
 import { indexModule, type ModuleLanguage } from "./moduleIndex.js";
 import { fieldsOf, isArchived, isResolved, type Author } from "./types.js";
 
 const FULL_CHARS = 8_000;
-/** Per field in get_card; longer fields are read in pages with get_card field and offset. */
 export const PAGE_CHARS = 20_000;
 const PREAMBLE_CHARS = 4_000;
 const DETAIL_CHARS = 1_500;
@@ -25,12 +32,10 @@ export const clip = (text: string, max: number) =>
     ? `${text.slice(0, max)}... [${text.length - max} more chars]`
     : text;
 
-/** The fields get_card can page through. */
 export const PAGED_FIELDS = [
   "text",
   "markdown",
   "source",
-  "answer",
   "criteria",
   "review",
   "output",
@@ -40,7 +45,6 @@ export type PagedField = (typeof PAGED_FIELDS)[number];
 const pageHint = (card: CanvasNode, field: PagedField, offset: number) =>
   `get_card ${card.id} with field "${field}" and offset ${offset} reads on`;
 
-/** A field cut at a page, with how to read the rest. */
 const clipPage = (card: CanvasNode, field: PagedField, text: string) =>
   text.length > PAGE_CHARS
     ? `${text.slice(0, PAGE_CHARS)}... [${text.length - PAGE_CHARS} more chars; ${pageHint(card, field, PAGE_CHARS)}]`
@@ -55,7 +59,6 @@ export function fieldValue(card: CanvasNode, field: PagedField) {
   return typeof value === "string" ? value : undefined;
 }
 
-/** One page of a long field, for get_card with field and offset. */
 export function describePage(
   card: CanvasNode,
   field: PagedField,
@@ -77,7 +80,6 @@ export function describePage(
 const nameOf = (card: CanvasNode) =>
   fieldsOf(card).label ?? `"${fieldsOf(card).title ?? card.id}"`;
 
-/** A long module is read by declaration: its preamble and an outline, with where to read more. */
 function moduleOutline(card: CanvasNode, source: string): string[] {
   const language = card.kind as ModuleLanguage;
   const entries = indexModule(source, language);
@@ -106,9 +108,7 @@ function runLines(card: CanvasNode, level: Level): string[] {
   ).run;
 
   if (!run) {
-    return card.kind === "python" || card.kind === "lean"
-      ? ["  run: not run yet"]
-      : [];
+    return isCodeKind(card.kind) ? ["  run: not run yet"] : [];
   }
 
   const count = run.figures?.length ?? 0;
@@ -121,6 +121,7 @@ function runLines(card: CanvasNode, level: Level): string[] {
   if (level !== "full" && level !== "complete") {
     return lines;
   }
+  lines.push(...runDetails(run as CardRun).map((line) => `  ${line}`));
   const more =
     level === "complete" ? `; ${pageHint(card, "output", 0)} raw` : "";
   const sections = runSections(
@@ -158,7 +159,7 @@ function literatureLines(card: CanvasNode, level: Level): string[] {
   }
   for (const paper of papers) {
     lines.push(
-      `  - arXiv:${paper.id} "${paper.title}" (${paper.authors.slice(0, 3).join(", ")}${paper.authors.length > 3 ? " et al." : ""}, ${paper.published.slice(0, 4)}): ${paper.relevance ?? ""}`,
+      `  - ${citePaperId(paper.id)}${parseHexagonId(paper.id) ? " (not peer reviewed)" : ""} "${paper.title}" (${paper.authors.slice(0, 3).join(", ")}${paper.authors.length > 3 ? " et al." : ""}, ${paper.published.slice(0, 4)}): ${paper.relevance ?? ""}`,
     );
   }
   if (p.suggestions?.length) {
@@ -167,40 +168,63 @@ function literatureLines(card: CanvasNode, level: Level): string[] {
   return lines;
 }
 
-function taskLines(
+function humanRouteLines(
   card: CanvasNode,
+  detail: CanvasDetail,
   level: Level,
   cut: (field: PagedField, text: string) => string,
 ): string[] {
-  if (card.kind !== "task") {
+  if (!isHumanRoute(card)) {
     return [];
   }
 
   const p = fieldsOf(card);
-  const lines: string[] = [];
+  const answers = answerNotes(card, detail);
 
-  if (p.taskType) {
-    lines.push(`  type: ${p.taskType}`);
+  return [
+    `  assigned to: the user${p.taskType ? ` (${p.taskType})` : ""}`,
+    p.criteria &&
+      level !== "brief" &&
+      `  criteria: ${cut("criteria", p.criteria)}`,
+    p.resources?.length &&
+      level !== "brief" &&
+      `  resources: ${p.resources.join("; ")}`,
+    `  answer notes: ${answers.map((n) => `[${n.id}]`).join(", ") || "none yet"}`,
+    p.review && level !== "brief" && `  review: ${cut("review", p.review)}`,
+  ].filter((line): line is string => Boolean(line));
+}
+
+function sourceCardLines(card: CanvasNode): string[] {
+  if (card.kind === "arxiv") {
+    const p = card.payload as Partial<PaperPayload>;
+    const provider = p.provider ?? "arxiv";
+    const id = paperIdOf(p);
+
+    return [
+      `  paper: ${id ? citePaperId(id) : (p.url ?? p.sourceUrl ?? "")}${provider === "github" && p.commit ? ` @ ${p.commit.slice(0, 12)}` : ""}${p.format === "pdf" ? " (PDF)" : ""}`,
+      provider === "hexagon" &&
+        "  not peer reviewed: recheck the steps you rely on",
+      p.authors?.length && `  authors: ${p.authors.slice(0, 6).join(", ")}`,
+      p.source &&
+        `  full text: ${p.source.sections.length} sections, read with read_paper`,
+    ].filter((line): line is string => Boolean(line));
   }
-  if (p.criteria && level !== "brief") {
-    lines.push(`  criteria: ${cut("criteria", p.criteria)}`);
+  if (card.kind === "repository") {
+    const r = card.payload as Partial<RepositoryPayload>;
+
+    return [
+      `  repository: ${r.url ?? ""} @ ${r.commit?.slice(0, 12) ?? "?"} (${r.ref ?? ""})${r.license ? ` · ${r.license}` : ""}`,
+      r.index &&
+        `  files: ${r.index.files} · ${r.index.languages
+          .map((l) => l.name)
+          .slice(0, 4)
+          .join(
+            ", ",
+          )}${r.index.lean?.toolchain ? ` · ${r.index.lean.toolchain}` : ""}`,
+      `  verification: ${r.verification?.status ?? "not-run"}${r.verification?.note ? ` — ${r.verification.note}` : ""}. Read with read_repository and search_repository; importing never runs the code.`,
+    ].filter((line): line is string => Boolean(line));
   }
-  if (p.resources?.length && level !== "brief") {
-    lines.push(`  resources: ${p.resources.join("; ")}`);
-  }
-  if (p.answer) {
-    lines.push(
-      level === "brief"
-        ? "  answer: submitted"
-        : `  learner's answer:\n${cut("answer", p.answer)}`,
-    );
-  } else {
-    lines.push("  answer: none yet");
-  }
-  if (p.review && level !== "brief") {
-    lines.push(`  review: ${cut("review", p.review)}`);
-  }
-  return lines;
+  return [];
 }
 
 function describeCard(
@@ -217,6 +241,12 @@ function describeCard(
     `"${p.title ?? ""}"`,
     status && `status: ${status.label}`,
     p.module && `module: ${p.module} (import ${p.module})`,
+    p.packages?.length &&
+      `${card.kind === "cpp" ? "libraries" : "packages"}: ${p.packages.join(", ")}`,
+    typeof p.timeoutMinutes === "number" && `timeout: ${p.timeoutMinutes} min`,
+    Array.isArray(p.params) &&
+      p.params.length > 0 &&
+      `batch: ${p.params.length} parameter sets`,
     p.tags?.length && `topics: ${p.tags.join(", ")}`,
     isResolved(card) && "resolved",
     `you may change: ${editRight(card, author)}`,
@@ -237,20 +267,18 @@ function describeCard(
   const lines = [head];
   const cut = (field: PagedField, text: string) =>
     level === "complete" ? clipPage(card, field, text) : clip(text, max);
-  // Source and run output are bulky; only the cards in focus carry them, get_card reads the rest.
   const bulky = level === "full" || level === "complete";
 
   if (p.text) {
     lines.push(`  text: ${cut("text", p.text)}`);
   }
-  // Before the markdown: a long body may be cut off by the agent's tool, its progress should not be.
   if (p.progress) {
     lines.push(...describeProgress(p.progress, detail, level === "brief"));
   }
   if (p.markdown && level !== "brief") {
     lines.push(`  markdown: ${cut("markdown", p.markdown)}`);
   }
-  if (p.source && bulky) {
+  if (typeof p.source === "string" && p.source && bulky) {
     lines.push(
       ...(p.module && p.source.length > max
         ? moduleOutline(card, p.source)
@@ -259,7 +287,8 @@ function describeCard(
   }
   lines.push(...runLines(card, level));
   lines.push(...literatureLines(card, level));
-  lines.push(...taskLines(card, level, cut));
+  lines.push(...sourceCardLines(card));
+  lines.push(...humanRouteLines(card, detail, level, cut));
 
   return lines.join("\n");
 }
@@ -283,6 +312,133 @@ export function visibleDetail(detail: CanvasDetail): CanvasDetail {
     nodes,
     edges: detail.edges.filter((e) => ids.has(e.fromNode) && ids.has(e.toNode)),
   };
+}
+
+function runBudget(author: Author, since?: string) {
+  if (author.role !== "assistant") {
+    return 24_000;
+  }
+  return since ? 8_000 : 16_000;
+}
+
+function levelsFor(rank: number, card: CanvasNode): Level[] {
+  if (rank === 0) {
+    return ["full", "detail", "title"];
+  }
+  return rank <= 2 && !isResolved(card)
+    ? ["detail", "title"]
+    : ["brief", "title"];
+}
+
+export function describeRunCanvas(
+  full: CanvasDetail,
+  author: Author,
+  focus: string[],
+  request: string,
+  since?: string,
+  budget = runBudget(author, since),
+): string {
+  const detail = visibleDetail(full);
+  const refs = new Set(
+    request.toLowerCase().match(/\b(?:[ah]\d+|[0-9a-z]{26})\b/g),
+  );
+  const targets = new Set(focus);
+  for (const node of detail.nodes) {
+    const label = fieldsOf(node).label;
+    if (
+      refs.has(node.id.toLowerCase()) ||
+      (label && refs.has(label.toLowerCase()))
+    ) {
+      targets.add(node.id);
+    }
+  }
+
+  const neighbours = new Set<string>();
+  const changed = new Set<string>();
+  for (const edge of detail.edges) {
+    if (targets.has(edge.fromNode)) {
+      neighbours.add(edge.toNode);
+    }
+    if (targets.has(edge.toNode)) {
+      neighbours.add(edge.fromNode);
+    }
+    if (since && edge.updatedAt >= since) {
+      changed.add(edge.fromNode);
+      changed.add(edge.toNode);
+    }
+  }
+  const rank = (card: CanvasNode) => {
+    if (targets.has(card.id)) {
+      return 0;
+    }
+    if (card.kind === "goal") {
+      return 1;
+    }
+    if (since && (card.updatedAt >= since || changed.has(card.id))) {
+      return 2;
+    }
+    if (neighbours.has(card.id)) {
+      return 3;
+    }
+    return 4;
+  };
+  const ordered = detail.nodes
+    .filter((card) => !since || rank(card) < 4)
+    .sort(
+      (a, b) => rank(a) - rank(b) || b.updatedAt.localeCompare(a.updatedAt),
+    );
+  const header = [
+    `Canvas "${full.canvas.title}": ${detail.nodes.length} cards, ${detail.edges.length} links. ${full.nodes.length - detail.nodes.length} archived.`,
+    since
+      ? "Partial snapshot of focus and recent changes. Omissions do not imply deletion."
+      : "Partial snapshot.",
+    "Use search_cards for other cards, get_card for full content and links, or read_canvas for an overview.",
+    "",
+    "Cards:",
+  ].join("\n");
+  const sections = [header];
+  const linksHeader = "\nLinks:";
+  let remaining = budget - header.length - linksHeader.length - 1;
+  if (remaining < 0) {
+    return header.slice(0, Math.max(0, budget));
+  }
+  const linkReserve = detail.edges.length ? Math.floor(remaining / 5) : 0;
+  const included = new Set<string>();
+  for (const card of ordered) {
+    const level = rank(card);
+    for (const format of levelsFor(level, card)) {
+      const text = describeCard(card, detail, author, format);
+      if (text.length + 1 > remaining - linkReserve) {
+        continue;
+      }
+      sections.push(text);
+      included.add(card.id);
+      remaining -= text.length + 1;
+      break;
+    }
+  }
+  sections.push(linksHeader);
+  const priority = (id: string) => {
+    if (targets.has(id)) {
+      return 0;
+    }
+    return changed.has(id) ? 1 : 2;
+  };
+  const edges = detail.edges
+    .filter((e) => included.has(e.fromNode) && included.has(e.toNode))
+    .sort(
+      (a, b) =>
+        Math.min(priority(a.fromNode), priority(a.toNode)) -
+        Math.min(priority(b.fromNode), priority(b.toNode)),
+    );
+  for (const link of describeLinks({ ...detail, edges })) {
+    if (link.length + 1 > remaining) {
+      continue;
+    }
+    sections.push(link);
+    remaining -= link.length + 1;
+  }
+  return sections.join("\n");
 }
 
 export function describeCanvas(

@@ -64,7 +64,6 @@ api.interceptors.response.use(undefined, (error: unknown) => {
     throw new ApiError(status, data.error);
   }
 
-  // The dev proxy answers 502/504 when the daemon is down.
   if (status === 502 || status === 504) {
     throw new ApiError(status, UNREACHABLE);
   }

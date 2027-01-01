@@ -2,14 +2,16 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { Button, Typography } from "@heroui/react";
 import { Magnifier } from "@gravity-ui/icons";
-import { WorkspacesCard } from "../components/workspace/WorkspacesCard";
 import { ProjectCard } from "../components/project/ProjectCard";
 import { useMemory } from "../api/memory";
 import { useGetAllProjects } from "../api/projects";
 import { paths } from "../lib/paths";
 import { KindChip } from "../components/memory/MemoryRow";
 import { ProjectSearch } from "../components/project/ProjectSearch";
-import { NewProjectDialog } from "../components/project/NewProjectDialog";
+import {
+  NewProjectDialog,
+  OpenProjectDialog,
+} from "../components/project/NewProjectDialog";
 import { ImportProjectDialog } from "../components/project/ImportProjectDialog";
 import { Markdown } from "../components/common/Markdown";
 import { Empty, ErrorNote, Loading } from "../components/common/State";
@@ -60,12 +62,43 @@ function SidePanel({
 
 const HOME_MEMORY_COUNT = 5;
 
-function MemoryPanel() {
+function NewestMemory() {
   const { data, error, isPending, refetch } = useMemory();
+
+  if (isPending) {
+    return <Loading label="Loading memory..." />;
+  }
+  if (error) {
+    return <ErrorNote error={error} onRetry={() => refetch()} />;
+  }
+  if (data.length === 0) {
+    return (
+      <Empty
+        title="Nothing remembered yet"
+        description="Facts and decisions the agent keeps about your project."
+      />
+    );
+  }
   const newest = data
-    ?.toSorted((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .toSorted((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, HOME_MEMORY_COUNT);
 
+  return (
+    <ul className="m-0 flex list-none flex-col gap-2 p-0">
+      {newest.map((entry) => (
+        <li
+          key={entry.id}
+          className="flex items-start gap-2 rounded-xl border border-lm-line px-3 py-2"
+        >
+          <KindChip kind={entry.kind} />
+          <Markdown className="min-w-0 text-sm">{entry.text}</Markdown>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function MemoryPanel() {
   return (
     <section className="flex flex-col gap-3">
       <div className="flex items-center gap-3">
@@ -76,28 +109,7 @@ function MemoryPanel() {
           View all
         </Link>
       </div>
-      {isPending ? (
-        <Loading label="Loading memory..." />
-      ) : error ? (
-        <ErrorNote error={error} onRetry={() => refetch()} />
-      ) : newest && newest.length > 0 ? (
-        <ul className="m-0 flex list-none flex-col gap-2 p-0">
-          {newest.map((entry) => (
-            <li
-              key={entry.id}
-              className="flex items-start gap-2 rounded-xl border border-lm-line px-3 py-2"
-            >
-              <KindChip kind={entry.kind} />
-              <Markdown className="min-w-0 text-sm">{entry.text}</Markdown>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <Empty
-          title="Nothing remembered yet"
-          description="Facts and decisions the agent keeps about your project."
-        />
-      )}
+      <NewestMemory />
     </section>
   );
 }
@@ -112,28 +124,6 @@ export function Workspaces() {
           Workspace
         </Typography>
       </div>
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-4">
-        <WorkspacesCard
-          title="Tokens today"
-          description="—"
-          subTitle="Not tracked yet"
-        />
-        <WorkspacesCard
-          title="Running sessions"
-          description="—"
-          subTitle="Not tracked yet"
-        />
-        <WorkspacesCard
-          title="Hypotheses supported"
-          description="—"
-          subTitle="Not tracked yet"
-        />
-        <WorkspacesCard
-          title="Goals settled"
-          description="—"
-          subTitle="Not tracked yet"
-        />
-      </div>
       <div className="flex flex-wrap items-start gap-6">
         <section className="flex min-w-0 grow-999 basis-130 flex-col gap-3">
           <div className="flex items-center gap-3">
@@ -141,6 +131,7 @@ export function Workspaces() {
               Projects
             </Typography>
             <NewProjectDialog />
+            <OpenProjectDialog />
             <ImportProjectDialog />
             <Button
               isIconOnly

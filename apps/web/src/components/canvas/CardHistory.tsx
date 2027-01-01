@@ -18,7 +18,6 @@ const when = (iso: string) =>
     timeStyle: "short",
   });
 
-/** The chat runs that targeted or changed this card. */
 export function CardHistory({
   canvasId,
   nodeId,

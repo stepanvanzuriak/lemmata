@@ -1,12 +1,10 @@
 import type { CardRun, LeanDiagnostic } from "shared";
 
-/** Run output an agent sees in one tool result; get_card field "output" pages through the rest. */
 export const OUTPUT_CHARS = 20_000;
 const ERROR_CHARS = 4_000;
 const MESSAGE_CHARS = 1_500;
 const LINE_LIST = 12;
 
-/** Keeps the head and the tail: a run's last lines (a traceback, the final error) matter most. */
 export function clipMiddle(text: string, max: number, more = "") {
   if (text.length <= max) {
     return text;
@@ -25,10 +23,6 @@ const lineList = (lines: number[]) =>
     ? `${lines.slice(0, LINE_LIST).join(", ")}, …`
     : lines.join(", ");
 
-/**
- * Lean diagnostics without the noise: errors in full, style-linter warnings as counts per linter,
- * and warnings from building imported modules (repeated on every card that imports them) as one line.
- */
 export function condenseDiagnostics(diagnostics: LeanDiagnostic[]): string {
   const kept: string[] = [];
   const linters = new Map<string, number[]>();
@@ -67,10 +61,8 @@ export function condenseDiagnostics(diagnostics: LeanDiagnostic[]): string {
   return kept.join("\n");
 }
 
-/** Lean prints its messages to stdout; once parsed into diagnostics they are not shown twice. */
 const isLean = (run: CardRun) => run.diagnostics !== undefined;
 
-/** The output sections of a run, condensed and capped, as `[heading, body]` pairs. */
 export function runSections(
   run: CardRun,
   max = OUTPUT_CHARS,
@@ -91,7 +83,6 @@ export function runSections(
     sections.push(["diagnostics", condenseDiagnostics(diagnostics)]);
   }
 
-  // Share the budget, so one noisy section cannot crowd out the others.
   const each = Math.floor(max / Math.max(sections.length, 1));
   return sections.map(([heading, body]) => [
     heading,
@@ -99,6 +90,54 @@ export function runSections(
   ]);
 }
 
-/** Everything the run printed, uncondensed: what get_card field "output" pages through. */
 export const rawOutput = (run: CardRun) =>
   [run.output.stdout, run.output.stderr].filter((s) => s.trim()).join("\n");
+
+const short = (hash: string) => hash.slice(0, 12);
+
+export function runDetails(run: CardRun): string[] {
+  const lines: string[] = [];
+  const { stats, artifacts, checkpoint, batch } = run;
+
+  if (stats?.peakMemoryMb !== undefined || stats?.cpuSeconds !== undefined) {
+    lines.push(
+      `resources: ${[
+        stats.peakMemoryMb !== undefined &&
+          `peak memory ${stats.peakMemoryMb} MB`,
+        stats.cpuSeconds !== undefined && `CPU ${stats.cpuSeconds} s`,
+      ]
+        .filter(Boolean)
+        .join(" · ")}${batch ? " (peak of the batch, total CPU)" : ""}`,
+    );
+  }
+  if (batch?.length) {
+    const failed = batch
+      .map((b, i) => ({ ...b, i }))
+      .filter((b) => !b.ok)
+      .map((b) => `${b.i + 1} ${JSON.stringify(b.params)} (${b.badge})`);
+    lines.push(
+      `batch: ${batch.filter((b) => b.ok).length}/${batch.length} passed${failed.length ? `; failed: ${failed.slice(0, 10).join(", ")}${failed.length > 10 ? ", …" : ""}` : ""}`,
+    );
+  }
+  if (checkpoint) {
+    lines.push(
+      `checkpoint: ${checkpoint.resumed ? "resumed from a checkpoint" : "started fresh"}, saved ${checkpoint.saved} time${checkpoint.saved === 1 ? "" : "s"}`,
+    );
+  }
+  if (artifacts) {
+    const list = (refs: { name: string; hash: string }[]) =>
+      refs.map((r) => `${r.name} (${short(r.hash)})`).join(", ");
+    const parts = [
+      artifacts.saved.length && `saved ${list(artifacts.saved)}`,
+      artifacts.loaded.length && `loaded ${list(artifacts.loaded)}`,
+      artifacts.verified.length && `verified ${list(artifacts.verified)}`,
+    ].filter(Boolean);
+    if (parts.length) {
+      lines.push(`artifacts: ${parts.join("; ")}`);
+    }
+    for (const note of artifacts.notes ?? []) {
+      lines.push(`artifacts: ${note}`);
+    }
+  }
+  return lines;
+}

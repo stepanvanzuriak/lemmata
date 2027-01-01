@@ -21,7 +21,7 @@ export async function createProject(
         title: input.title,
         statement: input.statement ?? "",
         dir: input.dir ?? null,
-        mode: input.mode ?? "research",
+        familiarity: input.familiarity ?? "some",
         createdAt: now,
         updatedAt: now,
       })
@@ -68,7 +68,7 @@ export async function updateProject(
       title: input.title,
       statement: input.statement,
       dir: input.dir,
-      mode: input.mode,
+      familiarity: input.familiarity,
       updatedAt: isoNow(),
     })
     .where(eq(project.id, projectId))

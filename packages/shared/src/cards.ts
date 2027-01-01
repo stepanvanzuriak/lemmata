@@ -1,21 +1,34 @@
 export type NodeKind =
   | "goal"
   | "hypothesis"
-  | "attack"
+  | "route"
   | "statement"
   | "note"
   | "memory"
   | "arxiv"
+  | "repository"
   | "literature"
   | "python"
   | "lean"
-  | "canvas"
-  | "task";
+  | "cpp"
+  | "canvas";
 
-/** Kinds of card that can be moved to a new canvas, where they become its goal (checked again in core's branchCanvas). */
+export const CODE_KINDS = ["python", "lean", "cpp"] as const;
+
+export type CodeKind = (typeof CODE_KINDS)[number];
+
+export const isCodeKind = (kind: string): kind is CodeKind =>
+  (CODE_KINDS as readonly string[]).includes(kind);
+
+export const CODE_LANGUAGE_NAMES: Record<CodeKind, string> = {
+  python: "Python",
+  lean: "Lean",
+  cpp: "C++",
+};
+
 export const BRANCHABLE_KINDS: readonly NodeKind[] = [
   "hypothesis",
-  "attack",
+  "route",
   "statement",
   "note",
 ];
@@ -39,40 +52,31 @@ export type BasePayload = {
   markdown?: string;
   author?: string;
   archived?: Archived | null;
-  /** ISO time the card last moved to a settled status (supported, refuted, worked, proved, disproved). */
   settledAt?: string;
 };
 
 export type GoalPayload = BasePayload & {
   kind: "goal";
   status: "open" | "proved" | "disproved";
-  /** The user dismissed the "Ready to settle" suggestion. */
   settleDismissed?: boolean;
 };
 
-/** One result established toward a hypothesis or attack, backed by cards. */
 export type ProgressItem = {
   text: string;
-  /** Ids of the cards that establish it: passing checks, settled cards or papers. */
   evidence: string[];
 };
 
-/** Where work on a hypothesis or attack stands; agents replace it as they go. */
 export type CardProgress = {
   established: ProgressItem[];
   remaining: string[];
   next?: string;
-  /** Steps the user marked done. Agents' updates keep them and drop them from remaining and next. */
   done?: DoneStep[];
   updatedAt: string;
-  /** When established last gained an item: the attack run budget counts from here. */
   advancedAt?: string;
 };
 
-/** A step of a card's progress that the user marked done. */
 export type DoneStep = {
   text: string;
-  /** ISO time the user marked it. */
   at: string;
 };
 
@@ -84,31 +88,27 @@ export type HypothesisPayload = BasePayload & {
   claimedBy?: string;
   claimedByRole?: "prover" | "referee";
   settledBy?: string;
-  /** The user dismissed the "Ready to settle" suggestion. */
   settleDismissed?: boolean;
   progress?: CardProgress;
 };
 
-/** One concrete route to a hypothesis: an argument or construction to try. */
-export type AttackPayload = BasePayload & {
-  kind: "attack";
+export type RoutePayload = BasePayload & {
+  kind: "route";
   label: string;
-  status: "open" | "claimed" | "worked" | "failed";
+  status: "open" | "claimed" | "submitted" | "needs-work" | "worked" | "failed";
+  /** Who carries the route out; agents never work on human ones. */
+  assignee?: "ai" | "human";
+  taskType?: TaskType;
+  criteria?: string;
+  resources?: string[];
+  submittedAt?: string;
+  review?: string;
+  reviewedAt?: string;
   agentId?: string;
   claimedBy?: string;
   claimedByRole?: "prover" | "referee";
   progress?: CardProgress;
 };
-
-/** Where a learner's task stands: set, handed in, or reviewed. */
-export const TASK_STATUSES = [
-  "todo",
-  "submitted",
-  "accepted",
-  "needs-work",
-] as const;
-
-export type TaskStatus = (typeof TASK_STATUSES)[number];
 
 export const TASK_TYPES = [
   "read",
@@ -120,33 +120,11 @@ export const TASK_TYPES = [
 
 export type TaskType = (typeof TASK_TYPES)[number];
 
-/**
- * Work for the human in a learning project: the markdown says what to do, the
- * learner writes the answer, and the Reviewer accepts it or asks for more.
- */
-export type TaskPayload = BasePayload & {
-  kind: "task";
-  label: string;
-  status: TaskStatus;
-  taskType?: TaskType;
-  /** What a complete answer must show. */
-  criteria?: string;
-  /** Where to look: paper ids, links, card labels. Pointers, not answers. */
-  resources?: string[];
-  /** The learner's answer, in markdown. */
-  answer?: string;
-  submittedAt?: string;
-  /** The Reviewer's verdict in a few sentences; details go in checked-by notes. */
-  review?: string;
-  reviewedAt?: string;
-};
-
 export type RunOutput = {
   stdout: string;
   stderr: string;
   exitCode: number | null;
   timedOut: boolean;
-  /** Stopped on request (stop_card) before it finished. */
   stopped?: boolean;
   durationMs: number;
 };
@@ -165,6 +143,31 @@ export type CardFigure = {
   views: string | null;
 };
 
+export type RunStats = {
+  peakMemoryMb?: number;
+  cpuSeconds?: number;
+};
+
+export type BatchRun = {
+  params: Record<string, unknown>;
+  ok: boolean;
+  badge: string;
+  exitCode: number | null;
+  timedOut: boolean;
+  durationMs: number;
+  tail: string;
+  stats?: RunStats;
+};
+
+export type ArtifactRef = { name: string; hash: string };
+
+export type RunArtifacts = {
+  saved: ArtifactRef[];
+  loaded: ArtifactRef[];
+  verified: ArtifactRef[];
+  notes?: string[];
+};
+
 export type CardRun = {
   ok: boolean;
   output: RunOutput;
@@ -175,19 +178,24 @@ export type CardRun = {
   hasSorry?: boolean;
   extraAxioms?: string[];
   figures?: CardFigure[];
+  stats?: RunStats;
+  profile?: string;
+  batch?: BatchRun[];
+  artifacts?: RunArtifacts;
+  checkpoint?: { resumed: boolean; saved: number };
 };
 
 export type CodePayload = BasePayload & {
-  kind: "python" | "lean";
+  kind: CodeKind;
   source: string;
-  /** Set to make the card importable from any card in the project: `import <module>` in Lean or Python. Unique per language within the project. */
   module?: string;
+  packages?: string[];
+  timeoutMinutes?: number | null;
+  params?: Record<string, unknown>[];
   run?: CardRun;
-  /** Epoch ms when the current run started; set only while it executes. */
   runningSince?: number;
 };
 
-/** Marks where a branch left this canvas; its status follows the branch's goal. */
 export type CanvasLinkPayload = BasePayload & {
   kind: "canvas";
   canvasId: string;
@@ -209,9 +217,19 @@ export type Paper = {
   dismissed?: boolean;
 };
 
+export const PAPER_PROVIDERS = ["arxiv", "hexagon", "github", "web"] as const;
+
+export type PaperProvider = (typeof PAPER_PROVIDERS)[number];
+
+export type PaperFormat = "tex" | "pdf";
+
 export type PaperPayload = BasePayload & {
   kind: "arxiv";
-  arxivId: string;
+  provider?: PaperProvider;
+  arxivId?: string;
+  sourceUrl?: string;
+  format?: PaperFormat;
+  commit?: string;
   authors?: string[];
   published?: string;
   abstract?: string;
@@ -220,8 +238,39 @@ export type PaperPayload = BasePayload & {
     fetchedAt: string;
     file: string;
     bytes: number;
+    format?: PaperFormat;
+    pages?: number;
     sections: { index: number; title: string }[];
   };
+};
+
+export type RepositoryVerification = {
+  status: "not-run" | "passed" | "failed";
+  checkedAt?: string;
+  note?: string;
+};
+
+export type RepositoryPayload = BasePayload & {
+  kind: "repository";
+  provider: "github";
+  owner: string;
+  repo: string;
+  url: string;
+  ref: string;
+  commit: string;
+  description?: string;
+  license?: string;
+  language?: string;
+  pinnedAt: string;
+  index?: {
+    fetchedAt: string;
+    files: number;
+    bytes: number;
+    skipped: number;
+    languages: { name: string; files: number }[];
+    lean?: { toolchain?: string };
+  };
+  verification: RepositoryVerification;
 };
 
 export const LITERATURE_VERDICTS = [
@@ -247,10 +296,10 @@ export type LiteraturePayload = BasePayload & {
 export type NodePayload =
   | GoalPayload
   | HypothesisPayload
-  | AttackPayload
+  | RoutePayload
   | CodePayload
   | CanvasLinkPayload
   | PlainPayload
   | LiteraturePayload
   | PaperPayload
-  | TaskPayload;
+  | RepositoryPayload;

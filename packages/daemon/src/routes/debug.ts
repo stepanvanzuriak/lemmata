@@ -1,6 +1,8 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { listAttempts, listAttemptEvents, type Db } from "core";
+import { devRestart, restartNow } from "../devRestart.js";
+import { listJobs } from "../jobs.js";
 import { validate } from "../validate.js";
 
 const page = z.object({
@@ -8,9 +10,17 @@ const page = z.object({
   limit: z.coerce.number().int().min(1).max(500).default(200),
 });
 
-/** Registered only by a daemon running in development mode. */
 export function debugRoutes(db: Db) {
   return new Hono()
+    .get("/restart", (c) => c.json(devRestart()))
+    .post("/restart", (c) =>
+      restartNow()
+        ? c.json({ restarting: true }, 202)
+        : c.json({ error: "no new code is ready" }, 409),
+    )
+    .get("/canvases/:canvasId/jobs", (c) =>
+      c.json(listJobs(c.req.param("canvasId"))),
+    )
     .get("/canvases/:canvasId/attempts", async (c) => {
       const canvasId = c.req.param("canvasId");
       if (!(await db.query.canvas.findFirst({ where: { id: canvasId } }))) {

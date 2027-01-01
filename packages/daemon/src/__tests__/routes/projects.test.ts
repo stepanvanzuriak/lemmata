@@ -45,3 +45,26 @@ it("answers 404 for a missing project", async () => {
     expect(res.status).toBe(404);
   }
 });
+
+it("refuses the home folder or the file system root as a project folder", async () => {
+  const app = await testApp();
+  const { homedir } = await import("node:os");
+
+  for (const dir of [homedir(), "/"]) {
+    const res = await app.request("/api/projects", post({ title: "P", dir }));
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatch(/pick or create a folder/);
+  }
+
+  const created = await (
+    await app.request("/api/projects", post({ title: "P" }))
+  ).json();
+  const patched = await app.request(`/api/projects/${created.id}`, {
+    method: "PATCH",
+    headers: authed({ "content-type": "application/json" }),
+    body: JSON.stringify({ dir: homedir() }),
+  });
+
+  expect(patched.status).toBe(400);
+});

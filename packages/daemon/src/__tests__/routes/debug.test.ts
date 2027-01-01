@@ -2,7 +2,14 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import type { DebugAttempt, DebugEventPage, Project, Canvas } from "shared";
+import type {
+  DebugAttempt,
+  DebugEventPage,
+  DebugJob,
+  Project,
+  Canvas,
+} from "shared";
+import { trackJob } from "../../jobs.js";
 import { authed, HOST, testApp } from "../helpers/app.js";
 import {
   ScriptedAgent,
@@ -116,12 +123,12 @@ it("records task prompts, messages and full MCP calls/results with ordered, canv
       kind: "mcp.request",
       data: expect.objectContaining({
         method: "tools/call",
-        params: {
+        params: expect.objectContaining({
           name: "create_cards",
           arguments: {
             cards: [{ kind: "statement", title: "Lemma", markdown: long }],
           },
-        },
+        }),
       }),
     }),
   );
@@ -172,6 +179,36 @@ it("records task prompts, messages and full MCP calls/results with ordered, canv
       })
     ).status,
   ).toBe(404);
+});
+
+it("lists a canvas's jobs only while they run, even when they fail", async () => {
+  const { app, canvas } = await setup(true, async () => []);
+  const jobsOf = async (id: string) =>
+    (await (
+      await app.request(`/api/debug/canvases/${id}/jobs`, { headers: authed() })
+    ).json()) as DebugJob[];
+  let fail!: (error: Error) => void;
+  const job = trackJob(
+    {
+      canvasId: canvas.id,
+      kind: "python",
+      cardId: null,
+      title: "import numpy",
+    },
+    () => new Promise<void>((_, reject) => (fail = reject)),
+  );
+
+  expect(await jobsOf(canvas.id)).toEqual([
+    expect.objectContaining({
+      kind: "python",
+      title: "import numpy",
+      startedAt: expect.any(Number),
+    }),
+  ]);
+  expect(await jobsOf("other")).toEqual([]);
+  fail(new Error("boom"));
+  await expect(job).rejects.toThrow("boom");
+  expect(await jobsOf(canvas.id)).toEqual([]);
 });
 
 it("exposes no debug endpoints or recording outside development", async () => {

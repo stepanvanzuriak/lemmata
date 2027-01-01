@@ -2,7 +2,7 @@ import { updateNode } from "core";
 import { expect, it } from "vitest";
 import { createCards } from "../../cards/apply.js";
 import { describeOne } from "../../cards/describe.js";
-import { attackProgressAt, frontierContext } from "../../cards/frontier.js";
+import { routeProgressAt, frontierContext } from "../../cards/frontier.js";
 import { loadDetail } from "../../cards/load.js";
 import {
   describeProgress,
@@ -27,22 +27,22 @@ const passed = {
   },
 };
 
-async function withAttack() {
+async function withRoute() {
   const setup = await canvasSetup({ role: "prover", agentId: "a1" });
   await createCards(setup.db, setup.run, [
     { kind: "hypothesis", title: "Main" },
   ]);
-  const [attack, good, unrun] = await createCards(setup.db, setup.run, [
-    { kind: "attack", title: "Route", connectFrom: "H1" },
+  const [route, good, unrun] = await createCards(setup.db, setup.run, [
+    { kind: "route", title: "Route", connectFrom: "H1" },
     { kind: "lean", title: "Helper", source: "", connectFrom: "A1" },
     { kind: "lean", title: "Main claim", source: "sorry", connectFrom: "A1" },
   ]);
   await updateNode(setup.db, good!.id, passed);
-  return { ...setup, attack: attack!, good: good!, unrun: unrun! };
+  return { ...setup, route: route!, good: good!, unrun: unrun! };
 }
 
 it("requires checked evidence for every established result", async () => {
-  const { db, run, good, unrun } = await withAttack();
+  const { db, run, good, unrun } = await withRoute();
 
   await expect(
     setProgress(db, run, "A1", {
@@ -61,11 +61,11 @@ it("requires checked evidence for every established result", async () => {
   ).rejects.toThrow("(it is open)");
   await expect(
     setProgress(db, run, "goal", { established: [], remaining: [] }),
-  ).rejects.toThrow("Progress is kept on hypotheses and attacks");
+  ).rejects.toThrow("Progress is kept on hypotheses and routes");
 });
 
 it("records progress, moves advancedAt only on new results, and shows it to agents", async () => {
-  const { db, run, attack, good } = await withAttack();
+  const { db, run, route, good } = await withRoute();
   const first = await setProgress(db, run, "A1", {
     established: [{ text: "Helper identity", evidence: ["Helper"] }],
     remaining: ["Main claim"],
@@ -87,8 +87,8 @@ it("records progress, moves advancedAt only on new results, and shows it to agen
   expect(fieldsOf(again.card).progress!.advancedAt).toBe(progress.advancedAt);
 
   const detail = await loadDetail(db, run.canvasId);
-  const current = detail.nodes.find((n) => n.id === attack.id)!;
-  expect(attackProgressAt(detail, current)).toBe(progress.advancedAt);
+  const current = detail.nodes.find((n) => n.id === route.id)!;
+  expect(routeProgressAt(detail, current)).toBe(progress.advancedAt);
   const described = describeOne(again.card, detail, run.author);
   expect(described).toContain("progress (updated");
   expect(described).toContain(`- helper identity [${good.id}]`);
@@ -101,21 +101,20 @@ it("records progress, moves advancedAt only on new results, and shows it to agen
 });
 
 it("keeps steps the user marked done across agent updates, and undoes the mark", async () => {
-  const { db, run, attack, good } = await withAttack();
+  const { db, run, route, good } = await withRoute();
   await setProgress(db, run, "A1", {
     established: [{ text: "Helper identity", evidence: [good.id] }],
     remaining: ["Chain rule", "Tail limit"],
     next: "Chain rule",
   });
 
-  const marked = await markStepDone(db, attack.id, "Chain rule", true);
+  const marked = await markStepDone(db, route.id, "Chain rule", true);
   expect(fieldsOf(marked!).progress).toMatchObject({
     remaining: ["Tail limit"],
     done: [{ text: "Chain rule" }],
   });
   expect(fieldsOf(marked!).progress?.next).toBeUndefined();
 
-  // An agent that still lists the step does not bring it back.
   const { card } = await setProgress(db, run, "A1", {
     established: [{ text: "Helper identity", evidence: [good.id] }],
     remaining: ["chain rule", "Tail limit"],
@@ -133,7 +132,7 @@ it("keeps steps the user marked done across agent updates, and undoes the mark",
     ).join("\n"),
   ).toContain("marked done by the user");
 
-  const undone = await markStepDone(db, attack.id, "Chain rule", false);
+  const undone = await markStepDone(db, route.id, "Chain rule", false);
   expect(fieldsOf(undone!).progress?.remaining).toEqual([
     "Tail limit",
     "Chain rule",

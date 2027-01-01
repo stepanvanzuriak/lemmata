@@ -53,16 +53,16 @@ it("counts usage for a repeated message id once", () => {
 it("skips unknown lines", () => {
   const seen = new Set<string>();
 
-  expect(mapClaudeLine(lines[2], seen)).toEqual([]); // rate_limit_event
+  expect(mapClaudeLine(lines[2], seen)).toEqual([]);
   expect(mapClaudeLine("nonsense", seen)).toEqual([]);
   expect(mapClaudeLine({ type: "something_new" }, seen)).toEqual([]);
 });
 
-it("ends a run that hit its turn limit as over budget", () => {
+it("ends a run that hit its turn limit as out of turns", () => {
   expect(
     mapClaudeLine(
       { type: "result", subtype: "error_max_turns" },
       new Set<string>(),
     ),
-  ).toEqual([{ type: "done", reason: "budget" }]);
+  ).toEqual([{ type: "done", reason: "turns" }]);
 });

@@ -7,7 +7,6 @@ const REQUEST_CHARS = 300;
 const REPLY_CHARS = 1_500;
 const SNIPPET_CHARS = 600;
 
-/** The text around the first match, or the start of the text when there is none. */
 function excerpt(text: string, wanted: string, max: number) {
   const at = wanted ? text.toLowerCase().indexOf(wanted) : -1;
   if (at < 0) {
@@ -39,7 +38,6 @@ export const registerSearchCardHistory: RegisterTool = (
         const { card } = await find(id);
         const wanted = (query ?? "").toLowerCase();
         const history = await listCardExchanges(db, card.id);
-        // A branched card's history includes runs by the old canvas's agents.
         const canvases = new Set([
           run.canvasId,
           ...history.map((e) => (e.request ?? e.reply)!.canvasId),
@@ -52,7 +50,6 @@ export const registerSearchCardHistory: RegisterTool = (
         const includes = (m: ChatMessage | null) =>
           Boolean(m?.text.toLowerCase().includes(wanted));
         const matches = history
-          // The run asking this question is not history yet.
           .filter((e) => !run.requestId || e.request?.id !== run.requestId)
           .filter((e) => !wanted || includes(e.request) || includes(e.reply))
           .reverse();

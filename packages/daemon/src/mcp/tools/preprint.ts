@@ -2,6 +2,7 @@ import { z } from "zod";
 import { PAGE_CHARS } from "../../cards/describe.js";
 import { ToolRefusal } from "../../cards/types.js";
 import { finishPreprint } from "../../preprint/finish.js";
+import { projectFolder } from "../../runCard.js";
 import {
   PREPRINT_FORMATS,
   preprintDir,
@@ -14,10 +15,9 @@ const format = z
   .enum(PREPRINT_FORMATS)
   .describe("tex: the whole LaTeX document. html: the content of <body>");
 
-/** Only an export run gets these; see hiddenTools. */
 export const registerPreprint: RegisterTool = (
   server,
-  { run, detail, workspaceDir },
+  { db, run, detail, workspaceDir },
 ) => {
   const dir = () => {
     if (run.author.role !== "export" || !run.requestId) {
@@ -99,13 +99,15 @@ export const registerPreprint: RegisterTool = (
       inputSchema: {},
     },
     () =>
-      guard(async () =>
-        finishPreprint({
+      guard(async () => {
+        const current = await detail();
+
+        return finishPreprint({
           dir: dir(),
-          detail: await detail(),
+          detail: current,
           run,
-          workspaceDir,
-        }),
-      ),
+          root: await projectFolder(db, current.canvas.projectId, workspaceDir),
+        });
+      }),
   );
 };

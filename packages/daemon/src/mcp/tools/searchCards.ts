@@ -21,7 +21,6 @@ type Filters = {
   includeArchived: boolean;
 };
 
-/** Cards matching a case-insensitive substring over ids, labels, titles, text and code. */
 export function matchCards(nodes: CanvasNode[], filters: Filters) {
   const wanted = (filters.query ?? "").toLowerCase();
 

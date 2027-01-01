@@ -53,6 +53,24 @@ const Command = ({ children }: { children: ReactNode }) => (
   </code>
 );
 
+function StatusIcon({ found, busy }: { found: boolean; busy: boolean }) {
+  if (busy) {
+    return (
+      <Spinner size="sm" aria-label="Installing" className="mt-0.5 shrink-0" />
+    );
+  }
+  const Icon = found ? CircleCheckFill : CircleDashed;
+
+  return (
+    <Icon
+      width={18}
+      height={18}
+      aria-label={found ? "Found" : "Missing"}
+      className={`mt-0.5 shrink-0 ${found ? "text-lm-accent" : "text-lm-muted"}`}
+    />
+  );
+}
+
 function Row({
   found,
   busy = false,
@@ -70,27 +88,7 @@ function Row({
 }) {
   return (
     <li className="flex items-start gap-3 rounded-xl border border-lm-line px-3.5 py-3">
-      {busy ? (
-        <Spinner
-          size="sm"
-          aria-label="Installing"
-          className="mt-0.5 shrink-0"
-        />
-      ) : found ? (
-        <CircleCheckFill
-          width={18}
-          height={18}
-          aria-label="Found"
-          className="mt-0.5 shrink-0 text-lm-accent"
-        />
-      ) : (
-        <CircleDashed
-          width={18}
-          height={18}
-          aria-label="Missing"
-          className="mt-0.5 shrink-0 text-lm-muted"
-        />
-      )}
+      <StatusIcon found={found} busy={busy} />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
           <Typography type="body-sm" className="font-semibold">
@@ -107,7 +105,39 @@ function Row({
   );
 }
 
-/** The daemon sets Mathlib up itself once Lean is found; this shows how far it got. */
+function MathlibBadge({
+  state,
+  busy,
+  lean,
+}: {
+  state: MathlibStatus["state"];
+  busy: boolean;
+  lean: boolean;
+}) {
+  if (state === "ready") {
+    return <span className="font-mono text-xs text-lm-muted">ready</span>;
+  }
+  if (busy) {
+    return (
+      <Chip size="sm" variant="soft">
+        Installing...
+      </Chip>
+    );
+  }
+  if (state === "failed") {
+    return (
+      <Chip size="sm" variant="soft" color="danger">
+        Setup failed
+      </Chip>
+    );
+  }
+  return (
+    <Chip size="sm" variant="soft">
+      {lean ? "Not installed (optional)" : "Needs Lean"}
+    </Chip>
+  );
+}
+
 function MathlibRow({
   status,
   lean,
@@ -120,29 +150,12 @@ function MathlibRow({
   const why =
     "Lets Lean cards import Mathlib. Lemmata downloads it (about 5 GB) into its cache once Lean is installed.";
 
-  const badge =
-    status.state === "ready" ? (
-      <span className="font-mono text-xs text-lm-muted">ready</span>
-    ) : busy ? (
-      <Chip size="sm" variant="soft">
-        Installing...
-      </Chip>
-    ) : status.state === "failed" ? (
-      <Chip size="sm" variant="soft" color="danger">
-        Setup failed
-      </Chip>
-    ) : (
-      <Chip size="sm" variant="soft">
-        {lean ? "Not installed (optional)" : "Needs Lean"}
-      </Chip>
-    );
-
   return (
     <Row
       found={status.state === "ready"}
       busy={busy}
       name="Mathlib"
-      badge={badge}
+      badge={<MathlibBadge state={status.state} busy={busy} lean={lean} />}
       why={why}
     >
       {busy && (

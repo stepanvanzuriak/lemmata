@@ -58,14 +58,18 @@ export function ProjectMenu({ project }: { project: Project }) {
               <ArrowDownToLine width={14} height={14} aria-hidden="true" />
               <Label>Export</Label>
             </Dropdown.Item>
-            <Dropdown.Item id="delete" textValue="Delete" variant="danger">
+            <Dropdown.Item
+              id="delete"
+              textValue="Remove from workspace"
+              variant="danger"
+            >
               <TrashBin
                 width={14}
                 height={14}
                 aria-hidden="true"
                 className="text-danger"
               />
-              <Label>Delete</Label>
+              <Label>Remove from workspace</Label>
             </Dropdown.Item>
           </Dropdown.Menu>
         </Dropdown.Popover>

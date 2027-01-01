@@ -1,38 +1,22 @@
 import {
   Button,
-  Description,
   FieldError,
   Form,
   Input,
   Label,
   Modal,
-  Radio,
-  RadioGroup,
   TextArea,
   TextField,
 } from "@heroui/react";
 import { Plus } from "@gravity-ui/icons";
-import type { ProjectMode } from "shared";
-import { useCreateProject } from "../../api/projects";
+import { useCreateProject, useOpenProject } from "../../api/projects";
 import { useProjectStore } from "../../stores/project";
 import { ErrorNote } from "../common/State";
+import { familiarityOf } from "../../lib/familiarity";
+import { FamiliarityField } from "./FamiliarityField";
 import { FolderPicker } from "./FolderPicker";
 
 const FORM_ID = "new-project";
-
-const MODES: { value: ProjectMode; label: string; description: string }[] = [
-  {
-    value: "research",
-    label: "Research",
-    description: "Agents search, prove and check; you steer and review.",
-  },
-  {
-    value: "learning",
-    label: "Learning",
-    description:
-      "You search, read and prove. Agents connect the dots, set you tasks and review your work.",
-  },
-];
 
 function NewProjectForm({ close }: { close: VoidFunction }) {
   const createProject = useCreateProject();
@@ -55,7 +39,7 @@ function NewProjectForm({ close }: { close: VoidFunction }) {
                 title: String(form.get("title")),
                 statement: String(form.get("statement")),
                 dir: String(form.get("dir")),
-                mode: form.get("mode") === "learning" ? "learning" : "research",
+                familiarity: familiarityOf(form),
               },
               {
                 onSuccess: (project) => {
@@ -72,20 +56,7 @@ function NewProjectForm({ close }: { close: VoidFunction }) {
             <FieldError />
           </TextField>
 
-          <RadioGroup name="mode" defaultValue="research">
-            <Label>Type</Label>
-            {MODES.map((mode) => (
-              <Radio key={mode.value} value={mode.value}>
-                <Radio.Control>
-                  <Radio.Indicator />
-                </Radio.Control>
-                <Radio.Content>
-                  <Label>{mode.label}</Label>
-                  <Description>{mode.description}</Description>
-                </Radio.Content>
-              </Radio>
-            ))}
-          </RadioGroup>
+          <FamiliarityField />
 
           <TextField name="statement">
             <Label>Statement</Label>
@@ -137,6 +108,63 @@ export function NewProjectDialog() {
                   <Modal.Heading>New project</Modal.Heading>
                 </Modal.Header>
                 <NewProjectForm close={close} />
+              </>
+            )}
+          </Modal.Dialog>
+        </Modal.Container>
+      </Modal.Backdrop>
+    </Modal>
+  );
+}
+
+export function OpenProjectDialog() {
+  const open = useOpenProject();
+  const select = useProjectStore((state) => state.setCurrentProjectId);
+  return (
+    <Modal>
+      <Button variant="tertiary">Open folder</Button>
+      <Modal.Backdrop>
+        <Modal.Container size="lg">
+          <Modal.Dialog>
+            {({ close }) => (
+              <>
+                <Modal.CloseTrigger />
+                <Modal.Header>
+                  <Modal.Heading>Open project folder</Modal.Heading>
+                </Modal.Header>
+                <Modal.Body>
+                  <Form
+                    id="open-project"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      open.mutate(
+                        String(new FormData(event.currentTarget).get("dir")),
+                        {
+                          onSuccess: (project) => {
+                            select(project.id);
+                            close();
+                          },
+                        },
+                      );
+                    }}
+                  >
+                    <p>Select a folder containing lemmata.json.</p>
+                    <FolderPicker />
+                    {open.isError && <ErrorNote error={open.error} />}
+                  </Form>
+                </Modal.Body>
+                <Modal.Footer>
+                  <Button variant="tertiary" slot="close">
+                    Cancel
+                  </Button>
+                  <Button
+                    form="open-project"
+                    type="submit"
+                    isPending={open.isPending}
+                  >
+                    Open project
+                  </Button>
+                </Modal.Footer>
               </>
             )}
           </Modal.Dialog>

@@ -1,8 +1,13 @@
-import { addEdge, EDGE_KINDS } from "core";
+import { addEdge } from "core";
 import { z } from "zod";
 import { restoreIfArchived } from "../../cards/archive.js";
 import { fieldsOf, ToolRefusal } from "../../cards/types.js";
-import { cardRef, guard, type RegisterTool } from "./shared.js";
+import {
+  AGENT_EDGE_KINDS,
+  cardRef,
+  guard,
+  type RegisterTool,
+} from "./shared.js";
 
 export const registerConnectCards: RegisterTool = (
   server,
@@ -13,7 +18,11 @@ export const registerConnectCards: RegisterTool = (
     {
       description:
         "Link two existing cards (no duplicates). from depends-on to: from needs to. from tested-by/checked-by to: to is a check of from. from refuted-by to: to is evidence against from. from used-by to: to builds on from.",
-      inputSchema: { from: cardRef, to: cardRef, kind: z.enum(EDGE_KINDS) },
+      inputSchema: {
+        from: cardRef,
+        to: cardRef,
+        kind: z.enum(AGENT_EDGE_KINDS),
+      },
     },
     ({ from, to, kind }) =>
       guard(async () => {
@@ -30,7 +39,6 @@ export const registerConnectCards: RegisterTool = (
           toNode: target.id,
           kind,
         });
-        // A link to a hidden card would be invisible; bring the card back.
         const restored = [];
         for (const card of [source, target]) {
           if (await restoreIfArchived(db, card)) {

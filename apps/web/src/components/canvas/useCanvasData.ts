@@ -1,10 +1,5 @@
 import { useState } from "react";
-import {
-  applyEdgeChanges,
-  applyNodeChanges,
-  type OnEdgesChange,
-  type OnNodesChange,
-} from "@xyflow/react";
+import type { OnEdgesChange, OnNodesChange } from "@xyflow/react";
 import {
   cardStatus,
   type CanvasEdge,
@@ -15,6 +10,7 @@ import {
 import { useCanvas } from "../../api/canvases";
 import type { CardFlowNode } from "./cards/CardNode";
 import { toFlowEdge, type CardFlowEdge } from "./edges";
+import { isArchived } from "./kinds";
 
 const sameStatus = (a?: CardStatus | null, b?: CardStatus | null) =>
   a?.tone === b?.tone &&
@@ -62,11 +58,14 @@ function mergeById<T extends { id: string }>(current: T[], incoming: T[]) {
 type Live = { nodes: CanvasNode[]; edges: CanvasEdge[]; version: number };
 
 const NO_LIVE: Live = { nodes: [], edges: [], version: 0 };
+const NOTHING: CanvasGraph = { nodes: [], edges: [] };
 
-export function useCanvasData(id: string) {
+export function useCanvasData(id: string, showArchived = false) {
   const query = useCanvas(id);
   const [nodes, setNodes] = useState<CardFlowNode[]>([]);
   const [edges, setEdges] = useState<CardFlowEdge[]>([]);
+  const [hidden, setHidden] = useState<CanvasGraph>(NOTHING);
+  const [shown, setShown] = useState(showArchived);
   const [syncedAt, setSyncedAt] = useState(0);
   const [live, setLive] = useState<Live>(NO_LIVE);
   const [liveVersion, setLiveVersion] = useState(0);
@@ -77,8 +76,17 @@ export function useCanvasData(id: string) {
       edges.filter((edge) => edge.selected).map(({ id }) => id),
     );
 
+    const hiddenNodes = showArchived ? [] : graph.nodes.filter(isArchived);
+    const hiddenIds = new Set(hiddenNodes.map((node) => node.id));
+    const isHidden = ({ fromNode, toNode }: CanvasEdge) =>
+      hiddenIds.has(fromNode) || hiddenIds.has(toNode);
+
+    setHidden({ nodes: hiddenNodes, edges: graph.edges.filter(isHidden) });
     setNodes(
-      graph.nodes.map((node) => {
+      graph.nodes.flatMap((node) => {
+        if (hiddenIds.has(node.id)) {
+          return [];
+        }
         const flowNode = toFlowNode(node, graph, prev.get(node.id));
         const className = fresh.has(node.id)
           ? "lm-new"
@@ -88,11 +96,21 @@ export function useCanvasData(id: string) {
       }),
     );
     setEdges(
-      graph.edges.map((edge) => ({
-        ...toFlowEdge(edge),
-        selected: selectedEdges.has(edge.id),
-      })),
+      graph.edges
+        .filter((edge) => !isHidden(edge))
+        .map((edge) => ({
+          ...toFlowEdge(edge),
+          selected: selectedEdges.has(edge.id),
+        })),
     );
+  };
+
+  const current: CanvasGraph = {
+    nodes: [...nodes.map(({ data }) => data.node), ...hidden.nodes],
+    edges: [
+      ...edges.flatMap(({ data }) => (data ? [data.edge] : [])),
+      ...hidden.edges,
+    ],
   };
 
   if (query.data && query.dataUpdatedAt !== syncedAt) {
@@ -101,31 +119,30 @@ export function useCanvasData(id: string) {
     setLiveVersion(0);
     adopt(query.data);
   } else if (live.version !== liveVersion) {
-    const known = new Set(nodes.map((node) => node.id));
+    const known = new Set(current.nodes.map((node) => node.id));
 
     setLiveVersion(live.version);
     adopt(
       {
-        nodes: mergeById(
-          nodes.map(({ data }) => data.node),
-          live.nodes,
-        ),
-        edges: mergeById(
-          edges.flatMap(({ data }) => (data ? [data.edge] : [])),
-          live.edges,
-        ),
+        nodes: mergeById(current.nodes, live.nodes),
+        edges: mergeById(current.edges, live.edges),
       },
       new Set(
         live.nodes.map((n) => n.id).filter((nodeId) => !known.has(nodeId)),
       ),
     );
+  } else if (shown !== showArchived) {
+    adopt(current);
+  }
+  if (shown !== showArchived) {
+    setShown(showArchived);
   }
 
   const onNodesChange: OnNodesChange<CardFlowNode> = (changes) =>
-    setNodes((current) => applyNodeChanges(changes, current));
+    setNodes((current) => changes.applyTo(current));
 
   const onEdgesChange: OnEdgesChange<CardFlowEdge> = (changes) =>
-    setEdges((current) => applyEdgeChanges(changes, current));
+    setEdges((current) => changes.applyTo(current));
 
   const mergeLive = (liveNodes: CanvasNode[], liveEdges: CanvasEdge[]) =>
     setLive((current) => ({
@@ -136,11 +153,7 @@ export function useCanvasData(id: string) {
 
   return {
     query,
-    detail: query.data && {
-      ...query.data,
-      nodes: nodes.map(({ data }) => data.node),
-      edges: edges.flatMap(({ data }) => (data ? [data.edge] : [])),
-    },
+    detail: query.data && { ...query.data, ...current },
     nodes,
     edges,
     onNodesChange,

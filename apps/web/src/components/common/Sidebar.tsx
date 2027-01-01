@@ -44,7 +44,6 @@ const navLinkClass = ({ isActive }: { isActive: boolean }) =>
     isActive ? "bg-lm-nav-active font-medium text-white" : "text-lm-nav-text"
   }`;
 
-/** Collapsed: an icon rail; labels move to tooltips and the daemon card to a dot. */
 function Rail({ onExpand }: { onExpand: VoidFunction }) {
   return (
     <nav

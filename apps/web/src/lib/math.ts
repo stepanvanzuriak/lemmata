@@ -1,6 +1,20 @@
 const displayBlock = (tex: string) => `\n$$\n${tex.trim()}\n$$\n`;
 
+const CODE = /(^[ \t]*(`{3,}|~{3,})[\s\S]*?^[ \t]*\2[ \t]*$|(`+)[\s\S]*?\3)/m;
+
+function outsideCode(text: string, transform: (plain: string) => string) {
+  return text
+    .split(new RegExp(CODE.source, "gm"))
+    .filter((_, index) => index % 4 === 0 || index % 4 === 1)
+    .map((part, index) => (index % 2 === 1 ? part : transform(part)))
+    .join("");
+}
+
 export function normalizeMath(text: string) {
+  return outsideCode(text, normalizePlain);
+}
+
+function normalizePlain(text: string) {
   return text
     .replace(/\\\[([\s\S]+?)\\\]/g, (_, tex: string) => displayBlock(tex))
     .replace(/^[ \t]*\$\$([^\n]+?)\$\$[ \t]*$/gm, (_, tex: string) =>
@@ -12,9 +26,7 @@ export function normalizeMath(text: string) {
 const GREEK =
   /(?<![\\A-Za-z])(alpha|beta|gamma|delta|epsilon|varepsilon|zeta|eta|theta|kappa|lambda|mu|nu|xi|rho|sigma|tau|phi|chi|psi|omega|Gamma|Delta|Theta|Lambda|Xi|Sigma|Phi|Psi|Omega)(?![A-Za-z])/g;
 const OPERATOR = /^(<=|>=|!=|=|<|>|≤|≥|≠|\+|-|\*|\/)$/;
-/** Subscripts, powers and TeX commands only appear in math. */
 const STRONG = /[_^\\]/;
-/** Short symbolic runs such as k+1 or n(n-1)/(k(k-1)+2): operators or brackets, no real words. */
 const EXPRESSION = /^[\p{L}\d()[\]{}+\-*/=<>|.,']+$/u;
 const PUNCTUATION = /[,.;:!?]+$/;
 
@@ -37,10 +49,6 @@ const toTex = (math: string) =>
     .replace(GREEK, "\\$1")
     .replace(/ {2,}/g, " ");
 
-/**
- * Wraps bare math in short text, such as a card title an agent wrote as
- * `f_k(n) <= n^2/12`, in `$...$`. Text already inside `$...$` or backticks is left alone.
- */
 export function wrapBareMath(text: string) {
   return text
     .split(/(\$\$[\s\S]+?\$\$|\$[^$]+\$|`[^`]+`)/)
@@ -54,7 +62,6 @@ function wrapPlain(text: string) {
   let run: string[] = [];
 
   const flush = () => {
-    // A lone operator between words (a hyphen, a slash) is prose, not math.
     if (
       run.length > 0 &&
       !run.every((t) => OPERATOR.test(t.trim()) || !t.trim())
@@ -87,7 +94,6 @@ function wrapPlain(text: string) {
       continue;
     }
 
-    // Trailing whitespace stays outside the math.
     const space = run.length > 0 && !run.at(-1)!.trim() ? run.pop()! : "";
     flush();
     out.push(space, token);

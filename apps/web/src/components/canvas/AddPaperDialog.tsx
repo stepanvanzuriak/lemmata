@@ -8,11 +8,27 @@ import {
   TextField,
   FieldError,
 } from "@heroui/react";
-import { parseArxivId, type CanvasNode } from "shared";
-import { useAddPaper } from "../../api/canvases";
+import { detectSource, type CanvasNode } from "shared";
+import { useAddPaper, useAddRepository } from "../../api/canvases";
 import { ErrorNote } from "../common/State";
 
 const FORM_ID = "add-paper";
+
+function describeSource(found: NonNullable<ReturnType<typeof detectSource>>) {
+  if (found.type === "repository") {
+    return `GitHub repository ${found.owner}/${found.repo}, pinned to ${found.ref ?? "its default branch"}'s current commit. Its code is indexed for agents to read, never run.`;
+  }
+  if (found.provider === "arxiv") {
+    return `arXiv paper ${found.arxivId}`;
+  }
+  if (found.provider === "hexagon") {
+    return `Hexagon paper ${found.hexagonId}, not peer reviewed`;
+  }
+  if (found.provider === "github") {
+    return `${found.format === "pdf" ? "PDF" : "LaTeX"} file on GitHub, pinned to its current commit`;
+  }
+  return `Paper from ${new URL(found.url).hostname}; the link must be the PDF or LaTeX file itself`;
+}
 
 function PaperForm({
   canvasId,
@@ -25,28 +41,34 @@ function PaperForm({
   onAdded: (node: CanvasNode) => void;
   close: VoidFunction;
 }) {
-  const add = useAddPaper(canvasId);
+  const paper = useAddPaper(canvasId);
+  const repository = useAddRepository(canvasId);
   const [invalid, setInvalid] = useState(false);
+  const [value, setValue] = useState("");
+  const found = detectSource(value);
+  const isRepository = found?.type === "repository";
+  const add = isRepository ? repository : paper;
+  const done = {
+    onSuccess: (node: CanvasNode) => {
+      onAdded(node);
+      close();
+    },
+  };
 
   const submit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const arxivId = parseArxivId(
-      String(new FormData(event.currentTarget).get("paper")),
-    );
+    const raw = String(new FormData(event.currentTarget).get("paper")).trim();
+    const source = detectSource(raw);
 
-    setInvalid(!arxivId);
-    if (!arxivId) {
+    setInvalid(!source);
+    if (!source) {
       return;
     }
-    add.mutate(
-      { arxivId, connectFrom },
-      {
-        onSuccess: (node) => {
-          onAdded(node);
-          close();
-        },
-      },
-    );
+    if (source.type === "repository") {
+      repository.mutate({ url: raw, connectFrom }, done);
+    } else {
+      paper.mutate({ id: raw, connectFrom }, done);
+    }
   };
 
   return (
@@ -58,15 +80,24 @@ function PaperForm({
             isRequired
             autoFocus
             isInvalid={invalid}
-            onChange={() => setInvalid(false)}
+            value={value}
+            onChange={(next) => {
+              setValue(next);
+              setInvalid(false);
+            }}
           >
             <Label>arXiv id or link</Label>
-            <Input placeholder="1107.0327, arxiv.org/abs/1107.0327 or arXiv:1107.0327" />
+            <Input placeholder="1107.0327, a PDF or LaTeX link, or github.com/owner/repo" />
             <FieldError>
-              That is not an arXiv id. Use an id such as 1107.0327 or an
-              arxiv.org/abs link.
+              Use an arXiv id such as 1107.0327, or a link to a PDF, a LaTeX
+              file or a GitHub repository.
             </FieldError>
           </TextField>
+          {found && (
+            <span className="text-xs text-lm-muted">
+              {describeSource(found)}
+            </span>
+          )}
           {add.isError && <ErrorNote error={add.error} />}
         </Form>
       </Modal.Body>
@@ -75,7 +106,7 @@ function PaperForm({
           Cancel
         </Button>
         <Button type="submit" form={FORM_ID} isPending={add.isPending}>
-          Add paper
+          {isRepository ? "Add repository" : "Add paper"}
         </Button>
       </Modal.Footer>
     </>
@@ -103,7 +134,7 @@ export function AddPaperDialog({
             <>
               <Modal.CloseTrigger />
               <Modal.Header>
-                <Modal.Heading>Add paper</Modal.Heading>
+                <Modal.Heading>Add paper or repository</Modal.Heading>
               </Modal.Header>
               <PaperForm
                 canvasId={canvasId}

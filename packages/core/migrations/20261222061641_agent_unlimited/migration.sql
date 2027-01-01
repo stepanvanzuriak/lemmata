@@ -1,0 +1,1 @@
+ALTER TABLE `canvas_agent` ADD `unlimited` integer DEFAULT false NOT NULL;

@@ -74,7 +74,6 @@ it("shows Lean messages once, not as stdout and again as diagnostics", () => {
   const sections = runSections(leanRun([error], "<card>:2:0: error: boom"));
 
   expect(sections).toEqual([["diagnostics", "2:0 error: boom"]]);
-  // Output Lean did not report as a diagnostic is still shown.
   expect(runSections(leanRun([], "uncaught text"))).toEqual([
     ["stdout", "uncaught text"],
   ]);

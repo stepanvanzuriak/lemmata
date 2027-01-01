@@ -143,3 +143,18 @@ it("limits the turns of a run", () => {
 
   expect(args.slice(-2)).toEqual(["--max-turns", "30"]);
 });
+
+it("limits edits to the editable folder and its exceptions", () => {
+  const { args } = claudeArgs({
+    ...base,
+    editable: { dir: "/app", except: ["/app/.git", "/app/ws"] },
+  });
+  const after = (flag: string) => args[args.indexOf(flag) + 1];
+
+  expect(after("--add-dir")).toBe("/app");
+  expect(after("--allowedTools")!.split(",")).toContain("Edit(//app/**)");
+  expect(after("--disallowedTools")).toBe(
+    "Edit(//app/.git/**),Edit(//app/ws/**)",
+  );
+  expect(claudeArgs(base).args.join(" ")).not.toContain("Edit(");
+});

@@ -7,7 +7,6 @@ const FORMATS: [PreprintFormat, string][] = [
   ["html", "HTML"],
 ];
 
-/** Downloads for a finished `/export` run. */
 export function PreprintFiles({
   canvasId,
   id,

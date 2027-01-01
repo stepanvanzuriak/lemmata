@@ -1,6 +1,12 @@
 import type { ReactNode } from "react";
 import { Button } from "@heroui/react";
-import { cardStatus, type CanvasNode, type Paper } from "shared";
+import {
+  cardStatus,
+  citePaperId,
+  parseHexagonId,
+  type CanvasNode,
+  type Paper,
+} from "shared";
 import { useAddPaper, useUpdateNode } from "../../api/canvases";
 import { useChatStore } from "../../stores/chat";
 import { Markdown } from "../common/Markdown";
@@ -50,7 +56,8 @@ function PaperItem({
       </a>
       <span className="text-[11px] text-lm-muted">
         {authorsOf(paper)} · {paper.published.slice(0, 4)} ·{" "}
-        <span className="font-mono">arXiv:{paper.id}</span>
+        <span className="font-mono">{citePaperId(paper.id)}</span>
+        {parseHexagonId(paper.id) && " · not peer reviewed"}
       </span>
       {paper.relevance && (
         <Markdown className="text-xs leading-normal text-lm-ink2">
@@ -112,10 +119,10 @@ export function LiteraturePanel({
       paper={paper}
       onToggle={() => toggle(paper.id)}
       onAdd={() =>
-        addPaper.mutate({ arxivId: paper.id, connectFrom: p.target ?? node.id })
+        addPaper.mutate({ id: paper.id, connectFrom: p.target ?? node.id })
       }
       isAdded={onCanvas.has(paper.id)}
-      isAdding={addPaper.isPending && addPaper.variables?.arxivId === paper.id}
+      isAdding={addPaper.isPending && addPaper.variables?.id === paper.id}
     />
   );
 

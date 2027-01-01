@@ -186,3 +186,43 @@ it("keeps a completed Codex run done when its final usage exceeds the budget", a
     outputTokens: 6_287,
   });
 });
+
+it("reports only new Codex tokens over repeated resumes and counter resets", async () => {
+  const { db, project, options } = await setup([]);
+  async function turn(total: number, resume = true) {
+    const fake = new FakeAdapter([
+      { type: "session", sessionId: "thread" },
+      ...mapCodexLine({
+        type: "turn.completed",
+        usage: {
+          input_tokens: total * 10,
+          cached_input_tokens: total * 9,
+          output_tokens: total * 2,
+        },
+      }),
+    ]);
+    const events: RunEvent[] = [];
+    const attempt = await runAttempt(
+      {
+        db,
+        projectId: project.id,
+        title: "turn",
+        maxTokens: 1e6,
+        adapter: { name: "codex", models: [], start: fake.start.bind(fake) },
+        options: { ...options, resumeSessionId: resume ? "thread" : undefined },
+        transcript: {},
+      },
+      (event) => {
+        events.push(event);
+      },
+    );
+    expect(events.find((e) => e.type === "usage")?.usage.input).toBe(
+      attempt.inputTokens,
+    );
+    return [attempt.inputTokens, attempt.cacheReadTokens, attempt.outputTokens];
+  }
+  expect(await turn(100, false)).toEqual([100, 900, 200]);
+  expect(await turn(120)).toEqual([20, 180, 40]);
+  expect(await turn(150)).toEqual([30, 270, 60]);
+  expect(await turn(5)).toEqual([5, 45, 10]);
+});

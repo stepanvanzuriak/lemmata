@@ -7,7 +7,7 @@ export const registerStopCard: RegisterTool = (server, { find }) => {
     "stop_card",
     {
       description:
-        "Stop a python or lean card that is running, and drop its queued runs. The run_card call waiting on it returns with the output so far; a python card's stderr also shows the stack where it was stopped.",
+        "Stop a python, lean or cpp card that is running, and drop its queued runs. The run_card call waiting on it returns with the output so far; a python card's stderr also shows the stack where it was stopped.",
       inputSchema: { id: cardRef },
     },
     ({ id }) =>

@@ -26,6 +26,77 @@ export function unpackSource(gzipped: Uint8Array): SourceFile[] {
   );
 }
 
+/** The file with \\documentclass, else the largest .tex file. */
+export function mainTexOf(files: SourceFile[]): SourceFile | undefined {
+  const texFiles = files.filter(({ name }) => name.endsWith(".tex"));
+  const decoder = new TextDecoder("utf-8");
+  const largest = texFiles.reduce<SourceFile | undefined>(
+    (best, file) =>
+      !best || file.data.length > best.data.length ? file : best,
+    undefined,
+  );
+
+  return (
+    texFiles.find(({ data }) =>
+      decoder.decode(data).includes("\\documentclass"),
+    ) ?? largest
+  );
+}
+
+export function isGzip(bytes: Uint8Array) {
+  return bytes.length > 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
+}
+
+export type TexMeta = { title?: string; authors: string[]; abstract?: string };
+
+const plain = (tex: string) =>
+  tex
+    .replace(/\\(?:thanks|footnote|label)\{[^{}]*\}/g, "")
+    .replace(/\\\\(\[[^\]]*\])?/g, " ")
+    .replace(/~/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** Title, authors and abstract from a LaTeX source, where it states them. */
+export function texMetaOf(tex: string): TexMeta {
+  const groupAfter = (command: RegExp) => {
+    const match = command.exec(tex);
+
+    if (!match) {
+      return undefined;
+    }
+    let at = match.index + match[0].length;
+    const optional = /^\s*\[[^\]]*\]/.exec(tex.slice(at, at + 300));
+    at += optional?.[0].length ?? 0;
+    const rest = tex.slice(at);
+    return readGroup(rest, rest.search(/\S/));
+  };
+
+  const title = groupAfter(/\\title\b/);
+  const authors = [...tex.matchAll(/\\author\b/g)].flatMap((match) => {
+    const rest = tex.slice(match.index + match[0].length);
+    const optional = /^\s*\[[^\]]*\]/.exec(rest.slice(0, 300));
+    const tail = rest.slice(optional?.[0].length ?? 0);
+    const group = readGroup(tail, tail.search(/\S/));
+
+    return group
+      ? plain(group)
+          .split(/\s*(?:\\and|,|\band\b)\s*/)
+          .map((name) => name.trim())
+          .filter((name) => name && !name.startsWith("\\"))
+      : [];
+  });
+  const abstract = /\\begin\{abstract\}([\s\S]*?)\\end\{abstract\}/.exec(
+    tex,
+  )?.[1];
+
+  return {
+    title: title ? plain(title) || undefined : undefined,
+    authors: authors.slice(0, 20),
+    abstract: abstract ? plain(abstract) || undefined : undefined,
+  };
+}
+
 export type Section = {
   index: number;
   title: string;

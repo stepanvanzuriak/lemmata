@@ -101,7 +101,7 @@ export function mapClaudeLine(json: unknown, seen: Set<string>): RunEvent[] {
         return [{ type: "done", reason: "completed" }];
       }
       if (json.subtype === "error_max_turns") {
-        return [{ type: "done", reason: "budget" }];
+        return [{ type: "done", reason: "turns" }];
       }
       return [
         { type: "error", message: String(json.result ?? json.subtype) },

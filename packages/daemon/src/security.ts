@@ -9,7 +9,6 @@ export type SecurityOptions = {
   allowedOrigins?: string[];
 };
 
-/** Characters `bearerAuth` accepts in a token. Generated tokens (base64url) always match. */
 export const TOKEN_PATTERN = /^[A-Za-z0-9._~+/-]+=*$/;
 
 export function hostAndOrigin(options: SecurityOptions): MiddlewareHandler {

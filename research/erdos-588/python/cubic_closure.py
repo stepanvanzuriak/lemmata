@@ -71,7 +71,7 @@ def check(m):
     assert ("c", 0) not in known and (
         "c",
         2 * m - 2,
-    ) not in known  # sanity: end points never reached
+    ) not in known
     return len(cfgs), steps
 
 

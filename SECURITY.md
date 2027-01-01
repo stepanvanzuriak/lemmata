@@ -19,7 +19,10 @@ Lemmata is a local app, and the parts that matter are:
 - Agent tool calls reach the canvas through an MCP endpoint that needs a per-run secret, which stops existing when the
   run ends.
 - Python and Lean cards run code on your machine as your user. Agents can write those cards, so review code before
-  running it when you do not trust the source of the project.
-- Agents run through the Claude Code CLI with your account, and its permissions and data handling apply.
+  running it when you do not trust the source of the project. A Python card can also list PyPI packages, which are
+  downloaded and installed when it runs; check those names too.
+- Agents use your Claude Code or Codex CLI account. Codex runs use the workspace sandbox with network access
+  to GitHub for HTTPS repository access, API requests, raw files, archives, and release downloads. Agents can
+  also send data to these hosts.
 
 Reports about any of these, or about ways to get around them, are in scope.

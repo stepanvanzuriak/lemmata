@@ -1,4 +1,3 @@
-// Stands in for the `claude` binary in tests. FAKE_CLAUDE picks the script.
 process.stderr.write(`argv ${JSON.stringify(process.argv.slice(2))}\n`);
 process.stderr.write(
   `env ENABLE_TOOL_SEARCH=${process.env.ENABLE_TOOL_SEARCH ?? ""}\n`,

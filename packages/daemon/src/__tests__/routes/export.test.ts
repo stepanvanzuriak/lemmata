@@ -45,7 +45,7 @@ it("exports a project as a .lemmata zip with its data and figures", async () => 
       }),
     )
   ).json();
-  const dir = figuresDir(workspaceDir, node.id);
+  const dir = figuresDir(join(workspaceDir, "projects", project.id), node.id);
 
   await mkdir(dir, { recursive: true });
   await writeFile(join(dir, "fig-1.png"), "png-bytes");

@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { Command, InvalidArgumentError, Option } from "commander";
 import { initWorkspace, MIGRATIONS_FOLDER } from "core";
 import open from "open";
+import { followSupervisor, RESTART_CODE } from "./devRestart.js";
 import { startServer } from "./server.js";
 import { TOKEN_PATTERN } from "./security.js";
 
@@ -24,6 +25,7 @@ async function serve(dir: string | undefined, options: ServeOptions) {
     token: options.token,
     allowedOrigins: options.origin,
     staticDir: options.static,
+    resumeInterrupted: process.env.LEMMATA_RESTARTED === "1",
   });
 
   console.log(`LEMMATA_URL=${server.url}`);
@@ -34,20 +36,28 @@ async function serve(dir: string | undefined, options: ServeOptions) {
     );
   }
 
-  const shutdown = async () => {
+  const shutdown = async (code = 0) => {
     await server.close();
-    process.exit(0);
+    process.exit(code);
   };
+  const stop = () => shutdown().catch(() => process.exit(1));
 
-  process.once("SIGINT", shutdown);
-  process.once("SIGTERM", shutdown);
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+
+  if (process.env.LEMMATA_SUPERVISED === "1" && process.send) {
+    process.once("disconnect", stop);
+    followSupervisor(() => {
+      shutdown(RESTART_CODE).catch(() => process.exit(RESTART_CODE));
+    });
+  }
 
   if (options.exitWithParent) {
     const parent = process.ppid;
 
     setInterval(() => {
       if (process.ppid !== parent) {
-        shutdown().catch(() => process.exit(1));
+        stop();
       }
     }, 1000).unref();
   }

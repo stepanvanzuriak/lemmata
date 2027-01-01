@@ -28,6 +28,7 @@ export {
   addEdge,
   deleteEdge,
   parsePayload,
+  EditConflict,
   GoalNodeError,
   BranchError,
   branchCanvas,
@@ -40,8 +41,8 @@ export {
 export {
   EDGE_KINDS,
   NODE_CREATORS,
-  PROJECT_MODES,
-  type ProjectMode,
+  FAMILIARITY,
+  type Familiarity,
   type Canvas,
   type CanvasNode,
   type CanvasEdge,
@@ -50,12 +51,24 @@ export { searchProjects } from "./search.js";
 export {
   assertModuleName,
   isModuleKind,
+  MODULE_KINDS,
   listModules,
   moduleNameProblem,
   ModuleNameError,
   type ModuleCard,
   type ModuleKind,
 } from "./modules.js";
+export {
+  assertPackages,
+  assertRunSettings,
+  isLibrary,
+  isPackage,
+  MAX_BATCH_PARAMS,
+  MAX_PACKAGES,
+  MAX_TIMEOUT_MINUTES,
+  PackageError,
+  packagesOf,
+} from "./packages.js";
 export { ulid, isoNow } from "./ids.js";
 export { addAttemptEvent, listAttemptEvents } from "./transcripts.js";
 
@@ -67,7 +80,9 @@ export {
   addAttemptUsage,
   setAttemptSession,
   finishAttempt,
-  abortStaleAttempts,
+  recoverAttempts,
+  interruptedSince,
+  savePartialReply,
   listAttempts,
   attemptTokens,
   type AttemptUsage,
@@ -89,6 +104,8 @@ export {
   addMessage,
   archiveMessages,
   listMessages,
+  attemptTitle,
+  findContinuation,
   listCardExchanges,
   lastSessionId,
   restoreMessages,
@@ -114,3 +131,6 @@ export {
   type MemoryEntry,
   type MemoryKind,
 } from "./db/schema.js";
+export { openFolder, syncFolder, FolderError } from "./folder.js";
+export * from "./moduleClosure.js";
+export { upgradeCanvas, upgradeProject } from "./upgrade.js";

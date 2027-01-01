@@ -28,7 +28,7 @@ const list = (heading: string, items: string[]) =>
 async function loadFigures(
   paths: Set<string>,
   detail: CanvasDetail,
-  workspaceDir: string,
+  root: string,
 ) {
   const cards = new Set(detail.nodes.map((node) => node.id));
   const files = new Map<string, Uint8Array>();
@@ -38,9 +38,7 @@ async function loadFigures(
     const [, cardId, name] = path.match(FIGURE) ?? [];
     const bytes =
       cardId && name && cards.has(cardId)
-        ? await readFile(join(figuresDir(workspaceDir, cardId), name)).catch(
-            () => null,
-          )
+        ? await readFile(join(figuresDir(root, cardId), name)).catch(() => null)
         : null;
 
     if (bytes) {
@@ -54,17 +52,16 @@ async function loadFigures(
   return { files, issues };
 }
 
-/** Checks both drafts against the canvas and each other, then writes the files the user downloads. */
 export async function finishPreprint({
   dir,
   detail,
   run,
-  workspaceDir,
+  root,
 }: {
   dir: string;
   detail: CanvasDetail;
   run: RunContext;
-  workspaceDir: string;
+  root: string;
 }): Promise<string> {
   const [tex, body] = await Promise.all([
     readDraft(dir, "tex"),
@@ -91,7 +88,7 @@ export async function finishPreprint({
   const figures = await loadFigures(
     new Set([...texFigures, ...htmlFigures]),
     detail,
-    workspaceDir,
+    root,
   );
   const images = new Map(
     [...figures.files].map(([path, bytes]) => [
@@ -132,7 +129,6 @@ export async function finishPreprint({
     await saveFile(join(dir, path), bytes);
   }
   await saveFile(finalFile(dir, "tex"), tex);
-  // Last: its presence is what marks the export as finished.
   await saveFile(finalFile(dir, "html"), html);
 
   return `Finished: the tex (${tex.length} chars) and the html (${html.length} chars) are ready to download, covering ${cards.length} cards.`;

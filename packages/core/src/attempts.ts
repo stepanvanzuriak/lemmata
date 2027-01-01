@@ -1,6 +1,11 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, gt, notLike, sql } from "drizzle-orm";
 import type { Db } from "./db/index.js";
-import { attempt, type Attempt, type AttemptStatus } from "./db/schema.js";
+import {
+  attempt,
+  chatMessage,
+  type Attempt,
+  type AttemptStatus,
+} from "./db/schema.js";
 import { isoNow } from "./ids.js";
 
 export type AttemptUsage = {
@@ -17,6 +22,7 @@ export async function startAttempt(
     canvasId?: string | null;
     title: string;
     model?: string | null;
+    requestId?: string | null;
   },
 ): Promise<Attempt> {
   const [row] = await db
@@ -26,6 +32,7 @@ export async function startAttempt(
       canvasId: input.canvasId ?? null,
       title: input.title,
       model: input.model ?? null,
+      requestId: input.requestId ?? null,
       startedAt: isoNow(),
     })
     .returning();
@@ -64,25 +71,75 @@ export async function finishAttempt(
 ): Promise<Attempt> {
   const [row] = await db
     .update(attempt)
-    .set({ status, finishedAt: isoNow() })
+    .set({ status, finishedAt: isoNow(), partialReply: null })
     .where(eq(attempt.id, id))
     .returning();
 
   return row!;
 }
 
-/**
- * Marks attempts still recorded as running as aborted. Call only at startup,
- * before any run starts: their processes died with the previous daemon.
- */
-export async function abortStaleAttempts(db: Db): Promise<number> {
-  const rows = await db
+export async function savePartialReply(
+  db: Db,
+  id: string,
+  text: string,
+): Promise<void> {
+  await db
     .update(attempt)
-    .set({ status: "aborted", finishedAt: isoNow() })
-    .where(eq(attempt.status, "running"))
-    .returning({ id: attempt.id });
+    .set({ partialReply: text })
+    .where(eq(attempt.id, id));
+}
 
-  return rows.length;
+/**
+ * Closes the runs a previous daemon left open, and saves what each had
+ * replied so far as a message, so the chat shows it and can continue it.
+ */
+export async function recoverAttempts(db: Db): Promise<number> {
+  const stale = await db.query.attempt.findMany({
+    where: { status: "running" },
+  });
+
+  for (const row of stale) {
+    const request = row.requestId
+      ? await db.query.chatMessage.findFirst({ where: { id: row.requestId } })
+      : undefined;
+
+    await db.transaction(async (tx) => {
+      if (request) {
+        await tx.insert(chatMessage).values({
+          canvasId: request.canvasId,
+          role: "assistant",
+          text: row.partialReply?.trim() || "(interrupted)",
+          attemptId: row.id,
+          agentId: request.agentId,
+          target: request.target,
+          createdAt: isoNow(),
+        });
+      }
+      await tx
+        .update(attempt)
+        .set({
+          status: "interrupted",
+          finishedAt: isoNow(),
+          partialReply: null,
+        })
+        .where(eq(attempt.id, row.id));
+    });
+  }
+  return stale.length;
+}
+
+/** Runs cut off since `since` that were not themselves resumed automatically. */
+export function interruptedSince(db: Db, since: string): Promise<Attempt[]> {
+  return db
+    .select()
+    .from(attempt)
+    .where(
+      and(
+        eq(attempt.status, "interrupted"),
+        gt(attempt.finishedAt, since),
+        notLike(attempt.title, "Resumed: %"),
+      ),
+    );
 }
 
 export function listAttempts(

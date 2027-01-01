@@ -4,11 +4,6 @@ export type McpServer = {
   headers?: Record<string, string>;
 };
 
-/**
- * How long an agent CLI waits on one MCP tool call. Both CLIs default to 60 s,
- * which kills run_card on any slow card; this must outlast the daemon's own
- * limits (Python 10 min, Lean module builds plus check 20 min each).
- */
 export const MCP_TOOL_TIMEOUT_MS = 45 * 60_000;
 
 export type StartOptions = {
@@ -23,6 +18,10 @@ export type StartOptions = {
   };
   systemPromptAddendum?: string;
   maxTurns?: number;
+  /** Built-in tools the agent may see; read-only ones by default. */
+  tools?: string[];
+  /** A folder outside cwd the agent may also edit, but for some paths in it. */
+  editable?: { dir: string; except: string[] };
   mcpServers?: Record<string, McpServer>;
 };
 
@@ -33,7 +32,8 @@ export type Usage = {
   cacheWrite: number;
 };
 
-export type DoneReason = "completed" | "aborted" | "budget" | "error";
+export type DoneReason =
+  "completed" | "aborted" | "interrupted" | "budget" | "turns" | "error";
 
 export type RunEvent =
   | { type: "provider"; stream: "stdout" | "stderr"; data: unknown }
@@ -45,7 +45,6 @@ export type RunEvent =
       type: "usage";
       messageId: string;
       usage: Usage;
-      /** Retrospective totals for a completed run; there is no work left to stop. */
       final?: boolean;
     }
   | { type: "error"; message: string }

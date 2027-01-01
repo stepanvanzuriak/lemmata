@@ -99,3 +99,47 @@ def next_one():
   expect(entries.map((e) => e.name)).toEqual(["example", "next_one"]);
   expect(entries[0]).toMatchObject({ startLine: 1, endLine: 7 });
 });
+
+it("outlines C++ declarations in namespaces, skipping members, prototypes, comments and strings", () => {
+  const source = `#include <vector>
+#define SQUARE(x) ((x) * (x))
+// int commented(int x) { return x; }
+namespace grid {
+constexpr long long LIMIT = 1'000'000;
+using Row = std::vector<int>;
+int prototype(int);
+
+/* struct Fake { }; */
+template <class T>
+struct Box : Base<T> {
+  int member(int y) { return y; }
+};
+
+inline long long area(const Row& r,
+                      int k) {
+  const char* s = "}{";
+  return r.size() * k;
+}
+enum class Color : int { Red, Green };
+}
+
+static const std::vector<int> PRIMES = {2, 3, 5};
+auto twice = [](int x) { return 2 * x; };
+bool operator==(const grid::Box<int>&, const grid::Box<int>&) { return true; }`;
+  const entries = indexModule(source, "cpp");
+  expect(entries.map((e) => [e.name, e.kind, e.startLine, e.endLine])).toEqual([
+    ["SQUARE", "macro", 2, 2],
+    ["grid::LIMIT", "const", 5, 5],
+    ["grid::Row", "using", 6, 6],
+    ["grid::Box", "struct", 10, 13],
+    ["grid::area", "function", 15, 19],
+    ["grid::Color", "enum", 20, 20],
+    ["PRIMES", "const", 23, 23],
+    ["twice", "variable", 24, 24],
+    ["operator==", "function", 25, 25],
+  ]);
+  expect(entries[4]!.signature).toBe(
+    "inline long long area(const Row& r, int k)",
+  );
+  expect(entries[4]!.context).toEqual(["namespace grid {"]);
+});

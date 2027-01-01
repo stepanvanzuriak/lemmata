@@ -9,7 +9,6 @@ const ID = /^[0-9A-Za-z_-]+$/;
 const canvasDir = (workspaceDir: string, canvasId: string) =>
   join(workspaceDir, ".lemmata", "preprints", canvasId);
 
-/** One folder per export run, named by the chat message that asked for it, so earlier exports stay. */
 export function preprintDir(
   workspaceDir: string,
   canvasId: string,
@@ -21,11 +20,9 @@ export function preprintDir(
   return join(canvasDir(workspaceDir, canvasId), requestId);
 }
 
-/** What the agent is still writing: the whole .tex, and the .html body. */
 export const draftFile = (dir: string, format: PreprintFormat) =>
   join(dir, `draft.${format}`);
 
-/** Written by finish_preprint once every check passes. */
 export const finalFile = (dir: string, format: PreprintFormat) =>
   join(dir, `preprint.${format}`);
 
@@ -52,7 +49,6 @@ export const isFinished = (dir: string) =>
     () => false,
   );
 
-/** Ids of the finished exports of a canvas. */
 export async function listPreprints(workspaceDir: string, canvasId: string) {
   if (!ID.test(canvasId)) {
     return [];

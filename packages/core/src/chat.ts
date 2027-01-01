@@ -15,6 +15,7 @@ import type { Db } from "./db/index.js";
 import {
   attempt,
   chatMessage,
+  type Attempt,
   type CardExchange,
   type ChatMessage,
 } from "./db/schema.js";
@@ -39,17 +40,30 @@ export async function addMessage(
   return row!;
 }
 
-/** All visible messages, oldest first; with `limit`, the newest ones (before the message id `before`). */
+const withStatus = ({
+  attempt: run,
+  ...message
+}: ChatMessage & {
+  attempt?: Pick<Attempt, "status"> | null;
+}): ChatMessage => ({
+  ...message,
+  attemptStatus: run?.status ?? null,
+});
+
+const attemptStatus = { attempt: { columns: { status: true } } } as const;
+
 export async function listMessages(
   db: Db,
   canvasId: string,
   page: { limit?: number; before?: string } = {},
 ): Promise<ChatMessage[]> {
   if (page.limit === undefined) {
-    return db.query.chatMessage.findMany({
+    const all = await db.query.chatMessage.findMany({
       where: { canvasId, archivedBy: { isNull: true } },
       orderBy: { createdAt: "asc" },
+      with: attemptStatus,
     });
+    return all.map(withStatus);
   }
 
   const rows = await db.query.chatMessage.findMany({
@@ -60,12 +74,12 @@ export async function listMessages(
     },
     orderBy: { createdAt: "desc", id: "desc" },
     limit: page.limit,
+    with: attemptStatus,
   });
 
-  return rows.reverse();
+  return rows.reverse().map(withStatus);
 }
 
-/** Hides the chat before `before` (a message id), so a reset starts a fresh conversation. */
 export async function archiveMessages(
   db: Db,
   canvasId: string,
@@ -86,7 +100,6 @@ export async function archiveMessages(
   return rows.length;
 }
 
-/** Brings back the chat a reset hid; `by` limits it to one reset. */
 export async function restoreMessages(
   db: Db,
   canvasId: string,
@@ -105,14 +118,12 @@ export async function restoreMessages(
   return rows.length;
 }
 
-/** Session to resume: one per (agent, target card); the Assistant passes nulls. */
 export async function lastSessionId(
   db: Db,
   canvasId: string,
   agentId: string | null,
   target: string | null,
   provider?: string,
-  /** Ignore sessions older than this: the provider's prompt cache has expired and resuming rewrites it all. */
   maxAgeMs?: number,
 ): Promise<string | null> {
   const [row] = await db
@@ -128,7 +139,6 @@ export async function lastSessionId(
         target ? eq(chatMessage.target, target) : isNull(chatMessage.target),
         isNotNull(attempt.sessionId),
         provider ? like(attempt.model, `${provider}:%`) : undefined,
-        // Sessions from before a reset remember a canvas that is gone.
         isNull(chatMessage.archivedBy),
       ),
     )
@@ -152,18 +162,70 @@ const sameRun = (agentId: string | null, target: string | null) =>
     target ? eq(chatMessage.target, target) : isNull(chatMessage.target),
   );
 
-const runKey = (m: ChatMessage) => `${m.agentId ?? ""}|${m.target ?? ""}`;
+export const ATTEMPT_TITLE = 80;
+
+const FOLLOW_UP = /^(Continue|Resumed): /;
+
+export const attemptTitle = (text: string, followUp?: "Continue" | "Resumed") =>
+  `${followUp ? `${followUp}: ` : ""}${text.slice(0, ATTEMPT_TITLE)}`;
 
 /**
- * Every chat exchange about a card, oldest first: runs that targeted it and runs that changed it.
- * Includes messages a reset archived, since the history is still worth searching.
+ * What it takes to continue a stopped run: its attempt and the request that
+ * started it. `latest` is false once anything newer ran in the same thread.
  */
+export async function findContinuation(
+  db: Db,
+  canvasId: string,
+  attemptId: string,
+): Promise<{
+  attempt: Attempt;
+  request: ChatMessage;
+  latest: boolean;
+} | null> {
+  const reply = await db.query.chatMessage.findFirst({
+    where: {
+      canvasId,
+      attemptId,
+      role: "assistant",
+      archivedBy: { isNull: true },
+    },
+    with: { attempt: true },
+  });
+
+  if (!reply?.attempt) {
+    return null;
+  }
+  const thread = (await db
+    .select()
+    .from(chatMessage)
+    .where(
+      and(
+        eq(chatMessage.canvasId, canvasId),
+        isNull(chatMessage.archivedBy),
+        sameRun(reply.agentId, reply.target),
+      ),
+    )
+    .orderBy(
+      desc(chatMessage.createdAt),
+      desc(chatMessage.id),
+    )) as ChatMessage[];
+  const at = thread.findIndex((m) => m.id === reply.id);
+  const { title } = reply.attempt;
+  // Tasks such as /reset and /export share a thread, so match the text too.
+  const asked = title.replace(FOLLOW_UP, "");
+  const request = thread
+    .slice(at + 1)
+    .find((m) => m.role === "user" && attemptTitle(m.text) === asked);
+
+  return request ? { attempt: reply.attempt, request, latest: at === 0 } : null;
+}
+
+const runKey = (m: ChatMessage) => `${m.agentId ?? ""}|${m.target ?? ""}`;
+
 export async function listCardExchanges(
   db: Db,
   cardId: string,
 ): Promise<CardExchange[]> {
-  // Not limited to one canvas: a branched card keeps the history from the
-  // canvas it came from (card ids are unique across canvases).
   const rows = (await db
     .select()
     .from(chatMessage)
@@ -175,7 +237,6 @@ export async function listCardExchanges(
     )
     .orderBy(asc(chatMessage.createdAt))) as ChatMessage[];
 
-  // A reply that changed the card while targeting another one: bring in the request that started it.
   const seen = new Set(rows.map((m) => m.id));
   for (const reply of rows.filter(
     (m) => m.role === "assistant" && m.target !== cardId,
@@ -200,14 +261,12 @@ export async function listCardExchanges(
     }
   }
 
-  // Ids are not ordered within a millisecond; a request always comes before its reply.
   rows.sort(
     (a, b) =>
       a.createdAt.localeCompare(b.createdAt) ||
       Number(a.role === "assistant") - Number(b.role === "assistant"),
   );
 
-  // One run per (agent, target) at a time, so a reply answers the latest open request with that key.
   const open = new Map<string, CardExchange>();
   const exchanges: CardExchange[] = [];
 
